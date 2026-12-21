@@ -63,5 +63,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.work)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.mlkit.text)
+    implementation(libs.mlkit.labels)
     implementation(libs.kotlinx.coroutines.android)
 }

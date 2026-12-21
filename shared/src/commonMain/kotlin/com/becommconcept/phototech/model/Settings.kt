@@ -26,4 +26,6 @@ data class AppSettings(
     val freedBytes: Long = 0,
     /** Photos déjà passées en revue dans le tri rapide. */
     val reviewedIds: Set<Long> = emptySet(),
+    /** Suggestions de tags refusées (clé « TYPE:tag »). */
+    val dismissedSuggestions: Set<String> = emptySet(),
 )

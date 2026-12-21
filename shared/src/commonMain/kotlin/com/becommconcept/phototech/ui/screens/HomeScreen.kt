@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
         when {
             state.loading -> Progress("Lecture de la galerie…", null)
             state.analysisProgress != null -> Progress("Recherche des doublons…", state.analysisProgress)
+            state.insightProgress != null -> Progress("Analyse des lieux, objets et textes…", state.insightProgress)
         }
 
         SectionTitle("À nettoyer")
@@ -113,6 +115,21 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             onClick = { controller.navigator.selectTab(Tab.SORT) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Lancer un tri rapide") }
+
+        val tags by controller.tagStore.tags.collectAsState()
+        val suggestions = remember(state.insights, state.photos, tags, settings.dismissedSuggestions) {
+            controller.suggestions(state, tags)
+        }
+        if (suggestions.isNotEmpty()) {
+            SectionTitle("À ranger")
+            InfoCard(
+                "Tags suggérés",
+                Format.count(suggestions.size, "suggestion"),
+                suggestions.take(3).joinToString(" · ") { it.tag },
+                Modifier.fillMaxWidth(),
+                onClick = { controller.navigator.push(Screen.Suggestions) },
+            )
+        }
 
         SectionTitle("Bilan")
         InfoCard(

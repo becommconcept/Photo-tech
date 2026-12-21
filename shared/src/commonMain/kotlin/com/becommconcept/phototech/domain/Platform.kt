@@ -2,6 +2,7 @@ package com.becommconcept.phototech.domain
 
 import com.becommconcept.phototech.model.AppSettings
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.model.PhotoInsight
 import kotlinx.coroutines.flow.StateFlow
 
 /** Accès à la galerie, propre à chaque système (MediaStore sur Android, PhotoKit sur iPhone…). */
@@ -16,6 +17,12 @@ interface PhotoLibrary {
 
     /** Empreinte visuelle sur 64 bits (dHash), ou null si illisible. */
     suspend fun perceptualHash(photo: Photo): Long?
+
+    /**
+     * Analyse du contenu d'une photo : position GPS, nom du lieu, objets reconnus, texte lu.
+     * Les résultats sont mis en cache ; renvoie null si la photo est illisible.
+     */
+    suspend fun insight(photo: Photo): PhotoInsight?
 
     /** Enregistre les empreintes calculées pour ne pas les recalculer au prochain lancement. */
     suspend fun saveHashCache()

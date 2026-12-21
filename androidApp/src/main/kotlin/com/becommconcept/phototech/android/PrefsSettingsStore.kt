@@ -29,6 +29,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             similarity = enumOr(prefs.getString("similarity", null), d.similarity),
             freedBytes = prefs.getLong("freed", d.freedBytes),
             reviewedIds = reviewed,
+            dismissedSuggestions = prefs.getStringSet("dismissed", emptySet()).orEmpty().toSet(),
         )
     }
 
@@ -43,6 +44,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             .putInt("screenshotAge", s.screenshotAgeDays)
             .putString("similarity", s.similarity.name)
             .putLong("freed", s.freedBytes)
+            .putStringSet("dismissed", s.dismissedSuggestions)
             .apply()
         if (s.reviewedIds != before.reviewedIds) {
             runCatching { reviewedFile.writeText(s.reviewedIds.joinToString("\n")) }

@@ -3,6 +3,8 @@ package com.becommconcept.phototech.domain
 import com.becommconcept.phototech.model.AccessState
 import com.becommconcept.phototech.model.DuplicateGroup
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.model.PhotoInsight
+import com.becommconcept.phototech.model.TagSuggestion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +23,10 @@ data class LibraryState(
     val exactGroups: List<DuplicateGroup> = emptyList(),
     val similarGroups: List<DuplicateGroup> = emptyList(),
     val trashed: List<Photo> = emptyList(),
+    /** Résultats de l'analyse du contenu (lieux, objets, texte), par photo. */
+    val insights: Map<Long, PhotoInsight> = emptyMap(),
+    /** Progression de l'analyse du contenu, de 0 à 1, ou null quand elle est finie. */
+    val insightProgress: Float? = null,
     val message: String? = null,
 ) {
     val totalBytes: Long get() = photos.sumOf { it.sizeBytes }
@@ -105,6 +111,35 @@ class AppController(
         val maxDistance = settingsStore.settings.value.similarity.maxDistance
         val similar = DuplicateFinder.similarGroups(visual, maxDistance, inExact)
         _state.update { it.copy(similarGroups = similar, analysisProgress = null) }
+
+        // 3. Contenu : lieux, objets reconnus, texte. Les plus récentes d'abord ; les résultats sont en cache.
+        val insights = HashMap<Long, PhotoInsight>()
+        _state.update { it.copy(insightProgress = 0f) }
+        photos.forEachIndexed { i, p ->
+            library.insight(p)?.let { insights[p.id] = it }
+            if (i % 50 == 49 || i == photos.lastIndex) {
+                val snapshot = HashMap(insights)
+                _state.update { it.copy(insights = snapshot, insightProgress = (i + 1f) / photos.size) }
+            }
+            if (i % 500 == 499) runCatching { library.saveHashCache() }
+        }
+        runCatching { library.saveHashCache() }
+        _state.update { it.copy(insights = HashMap(insights), insightProgress = null) }
+    }
+
+    // ---- Suggestions de tags ----
+
+    fun suggestions(state: LibraryState, tags: Map<Long, Set<String>>): List<TagSuggestion> =
+        Suggester.suggest(state.photos, state.insights, tags, settingsStore.settings.value.dismissedSuggestions)
+
+    fun acceptSuggestion(s: TagSuggestion, tag: String = s.tag) {
+        val byId = _state.value.byId
+        addTag(s.photoIds.mapNotNull { byId[it] }, tag)
+        if (normalizeTag(tag) != s.tag) dismissSuggestion(s)
+    }
+
+    fun dismissSuggestion(s: TagSuggestion) {
+        settingsStore.update { it.copy(dismissedSuggestions = it.dismissedSuggestions + s.key) }
     }
 
     // ---- Catégories de nettoyage ----

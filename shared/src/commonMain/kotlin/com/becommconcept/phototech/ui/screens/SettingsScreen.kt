@@ -153,7 +153,9 @@ fun SettingsScreen(controller: AppController, modifier: Modifier) {
         SectionTitle("À propos")
         Text(
             "Photo-tech " + controller.platform.appVersion +
-                "\nToutes les analyses se font sur le téléphone. Aucune photo n'est envoyée sur internet.",
+                "\nLes photos sont analysées sur le téléphone et ne sont jamais envoyées sur internet. " +
+                "Seules les coordonnées GPS sont transmises au service de Google pour obtenir le nom des lieux, " +
+                "et la carte charge les fonds OpenStreetMap de la zone affichée.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),

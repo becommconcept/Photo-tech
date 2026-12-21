@@ -29,11 +29,12 @@ import androidx.compose.ui.unit.dp
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.model.PhotoInsight
 import com.becommconcept.phototech.ui.EmptyState
 
 /**
- * Recherche de la première version : par tag, année, mois, dossier ou nom de fichier.
- * La recherche par lieux et texte des photos arrive en V1.
+ * Recherche par tag, année, mois, dossier ou nom de fichier.
+ * Cherche aussi dans les lieux, les objets reconnus et le texte lu sur les photos.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -41,22 +42,40 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val tags by controller.tagStore.tags.collectAsState()
-    val results = remember(state.photos, tags, query) { search(state.photos, tags, query) }
+    val results = remember(state.photos, tags, state.insights, query) { search(state.photos, tags, state.insights, query) }
+    // Auto-complétion : tags, lieux et contenus connus qui commencent par le dernier mot tapé.
+    val vocabulary = remember(tags, state.insights) {
+        (tags.values.flatten() + state.insights.values.flatMap { i ->
+            i.labels + listOfNotNull(i.place?.city?.lowercase(), i.place?.country?.lowercase())
+        }).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    }
+    val lastWord = query.substringAfterLast(' ').lowercase()
+    val completions = if (lastWord.length < 2) emptyList()
+    else vocabulary.filter { it.startsWith(lastWord) && it != lastWord }.take(6)
     val allTags = remember(state.photos, tags) { controller.allTags(tags, state.photos) }
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            placeholder = { Text("Ex. : 2025, juillet, WhatsApp, Camera") },
+            placeholder = { Text("Ex. : plage 2025, Lyon, facture, wi-fi") },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
+        if (completions.isNotEmpty()) {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                completions.forEach { c ->
+                    SuggestionChip(
+                        onClick = { query = query.dropLast(lastWord.length) + c + " " },
+                        label = { Text(c) },
+                    )
+                }
+            }
+        }
         when {
             query.isBlank() -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Text(
-                    "Tapez un tag, une année, un mois ou un nom de dossier. Plusieurs mots se combinent, " +
-                        "par exemple « vacances 2025 ». La recherche par lieu et dans le texte des photos arrive " +
-                        "dans la prochaine version.",
+                    "Tapez un tag, un lieu, un objet (plage, chien…), un mot écrit sur la photo, une année, " +
+                        "un mois ou un dossier. Plusieurs mots se combinent, par exemple « plage 2025 ».",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -66,6 +85,7 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                         TextButton(onClick = { controller.navigator.push(Screen.Tags) }) { Text("Gérer") }
                     }
                 }
+                TextButton(onClick = { controller.navigator.push(Screen.Suggestions) }) { Text("Voir les tags suggérés") }
                 if (allTags.isEmpty()) {
                     Text(
                         "Aucun tag pour l'instant. Ouvrez une photo et touchez « + Tag », ou faites un appui long " +
@@ -94,7 +114,12 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
     }
 }
 
-private fun search(photos: List<Photo>, tags: Map<Long, Set<String>>, query: String): List<Photo> {
+private fun search(
+    photos: List<Photo>,
+    tags: Map<Long, Set<String>>,
+    insights: Map<Long, PhotoInsight>,
+    query: String,
+): List<Photo> {
     val q = query.lowercase().trim()
     if (q.isEmpty()) return emptyList()
     // Un tag de plusieurs mots tapé en entier (« espagne 2026 ») est cherché tel quel.
@@ -104,6 +129,11 @@ private fun search(photos: List<Photo>, tags: Map<Long, Set<String>>, query: Str
     return photos.filter { p ->
         val haystack = buildString {
             tags[p.id]?.forEach { append(it).append(' ') }
+            insights[p.id]?.let { i ->
+                i.place?.let { append(it.label.lowercase()).append(' ') }
+                i.labels.forEach { append(it).append(' ') }
+                append(i.text).append(' ')
+            }
             append(p.year).append(' ')
             append(Format.monthName(p.month)).append(' ')
             append(p.folder.lowercase()).append(' ')
