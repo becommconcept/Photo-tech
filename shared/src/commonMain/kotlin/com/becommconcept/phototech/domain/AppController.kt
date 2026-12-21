@@ -44,6 +44,7 @@ class AppController(
     val library: PhotoLibrary,
     val settingsStore: SettingsStore,
     val tagStore: TagStore,
+    val albumStore: AlbumStore,
     val platform: PlatformActions,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -220,6 +221,46 @@ class AppController(
     }
 
     fun removeTag(photos: Collection<Photo>, tag: String) = tagStore.remove(photos.map { it.id }, tag)
+
+    fun renameTag(old: String, raw: String) {
+        val new = normalizeTag(raw)
+        if (new.isEmpty() || new == old) return
+        tagStore.rename(old, new)
+        _state.update { it.copy(message = "Tag renommé en « $new »") }
+    }
+
+    fun deleteTag(tag: String) {
+        tagStore.delete(tag)
+        _state.update { it.copy(message = "Tag « $tag » supprimé (les photos sont conservées)") }
+    }
+
+    // ---- Albums ----
+
+    fun createAlbum(raw: String): String? {
+        val name = raw.trim().replace(Regex("\\s+"), " ")
+        if (name.isEmpty()) return null
+        albumStore.create(name)
+        return name
+    }
+
+    fun addToAlbum(name: String, photos: Collection<Photo>) {
+        if (photos.isEmpty()) return
+        albumStore.add(name, photos.map { it.id })
+        _state.update { it.copy(message = Format.count(photos.size, "photo rangée", "photos rangées") + " dans « $name »") }
+    }
+
+    fun removeFromAlbum(name: String, photos: Collection<Photo>) = albumStore.remove(name, photos.map { it.id })
+
+    fun renameAlbum(old: String, raw: String) {
+        val new = raw.trim()
+        if (new.isEmpty() || new == old) return
+        albumStore.rename(old, new)
+    }
+
+    fun deleteAlbum(name: String) {
+        albumStore.delete(name)
+        _state.update { it.copy(message = "Album « $name » supprimé (les photos sont conservées)") }
+    }
 
     /** Tous les tags avec leur nombre de photos, les plus utilisés d'abord. */
     fun allTags(tags: Map<Long, Set<String>>, photos: List<Photo>): List<Pair<String, Int>> {

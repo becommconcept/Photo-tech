@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
+import com.becommconcept.phototech.ui.AlbumPickerDialog
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.ShareSheet
 import com.becommconcept.phototech.ui.TagDialog
@@ -55,6 +56,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
     var confirm by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var filing by remember { mutableStateOf(false) }
     val tags by controller.tagStore.tags.collectAsState()
     val current = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
 
@@ -82,6 +84,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                 )
             }
             TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
+            TextButton(onClick = { filing = true }) { Text("Album", color = Color.White) }
             IconButton(onClick = { sharing = true }) {
                 Icon(Icons.Filled.Share, contentDescription = "Partager", tint = Color.White)
             }
@@ -109,6 +112,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
             }
         }
     }
+    if (filing) AlbumPickerDialog(controller, listOf(current), onDismiss = { filing = false })
     if (sharing) ShareSheet(controller, listOf(current), onDismiss = { sharing = false })
     if (tagging) {
         TagDialog(

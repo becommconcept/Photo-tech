@@ -20,6 +20,9 @@ sealed interface Screen {
     data class Cleanup(val kind: CleanupKind) : Screen
     data class Month(val year: Int, val month: Int) : Screen
     data class Folder(val folder: String) : Screen
+    data object Tags : Screen
+    data class TagPhotos(val tag: String) : Screen
+    data class Album(val name: String) : Screen
     data class Viewer(val photoIds: List<Long>, val startIndex: Int) : Screen
 }
 

@@ -2,6 +2,7 @@ package com.becommconcept.phototech.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import com.becommconcept.phototech.domain.Screen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,11 +60,12 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    "Vos tags",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-                )
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vos tags", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (allTags.isNotEmpty()) {
+                        TextButton(onClick = { controller.navigator.push(Screen.Tags) }) { Text("Gérer") }
+                    }
+                }
                 if (allTags.isEmpty()) {
                     Text(
                         "Aucun tag pour l'instant. Ouvrez une photo et touchez « + Tag », ou faites un appui long " +

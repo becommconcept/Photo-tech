@@ -28,6 +28,18 @@ class FileTagStore(context: Context) : TagStore {
     @Synchronized
     override fun remove(photoIds: Collection<Long>, tag: String) = change(photoIds) { it - tag }
 
+    @Synchronized
+    override fun rename(old: String, new: String) {
+        val ids = _tags.value.filterValues { old in it }.keys
+        change(ids) { it - old + clean(new) }
+    }
+
+    @Synchronized
+    override fun delete(tag: String) {
+        val ids = _tags.value.filterValues { tag in it }.keys
+        change(ids) { it - tag }
+    }
+
     private fun clean(tag: String) = tag.replace('\t', ' ').replace('|', ' ').trim()
 
     private fun change(ids: Collection<Long>, transform: (Set<String>) -> Set<String>) {

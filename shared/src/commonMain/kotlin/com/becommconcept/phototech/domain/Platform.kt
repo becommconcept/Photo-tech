@@ -32,6 +32,20 @@ interface TagStore {
     val tags: StateFlow<Map<Long, Set<String>>>
     fun add(photoIds: Collection<Long>, tag: String)
     fun remove(photoIds: Collection<Long>, tag: String)
+    /** Renomme un tag partout ; si le nouveau nom existe déjà, les deux tags sont fusionnés. */
+    fun rename(old: String, new: String)
+    fun delete(tag: String)
+}
+
+/** Albums personnels, propres à l'application : les fichiers ne sont jamais déplacés. */
+interface AlbumStore {
+    /** Nom de l'album → photos, dans l'ordre d'ajout. */
+    val albums: StateFlow<Map<String, List<Long>>>
+    fun create(name: String)
+    fun rename(old: String, new: String)
+    fun delete(name: String)
+    fun add(name: String, photoIds: Collection<Long>)
+    fun remove(name: String, photoIds: Collection<Long>)
 }
 
 interface SettingsStore {
