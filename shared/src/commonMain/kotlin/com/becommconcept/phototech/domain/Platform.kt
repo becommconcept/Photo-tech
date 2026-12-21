@@ -50,4 +50,11 @@ interface PlatformActions {
     fun canManageMedia(): Boolean
     /** Programme (ou annule) les rappels ; demande la permission de notification si besoin. */
     fun applyReminders(settings: AppSettings)
+
+    /**
+     * Ouvre le menu de partage du système.
+     * [removeLocation] : retire la position GPS et les autres métadonnées.
+     * [reduced] : envoie une version allégée (2048 px de côté au plus).
+     */
+    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean)
 }

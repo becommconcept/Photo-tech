@@ -200,6 +200,16 @@ class AppController(
         _sort.value = SortSession()
     }
 
+    // ---- Partage ----
+
+    fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean) {
+        if (photos.isEmpty()) return
+        scope.launch {
+            runCatching { platform.share(photos, removeLocation, reduced) }
+                .onFailure { _state.update { it.copy(message = "Le partage a échoué") } }
+        }
+    }
+
     // ---- Tags ----
 
     fun addTag(photos: Collection<Photo>, raw: String) {

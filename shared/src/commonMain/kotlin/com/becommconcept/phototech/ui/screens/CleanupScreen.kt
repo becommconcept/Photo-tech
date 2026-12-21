@@ -185,8 +185,7 @@ fun DeleteBar(
     var confirm by remember { mutableStateOf(false) }
     BottomActionBar {
         Text(
-            Format.count(toDelete.size, "photo sélectionnée", "photos sélectionnées") + "\n" +
-                Format.bytes(toDelete.sumOf { it.sizeBytes }),
+            Format.count(toDelete.size, "photo") + "\n" + Format.bytes(toDelete.sumOf { it.sizeBytes }),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )

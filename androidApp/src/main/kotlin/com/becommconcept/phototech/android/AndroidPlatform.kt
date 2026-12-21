@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import com.becommconcept.phototech.domain.PlatformActions
 import com.becommconcept.phototech.model.AppSettings
+import com.becommconcept.phototech.model.Photo
 
 class AndroidPlatform(private val context: Context) : PlatformActions {
     /** Branché par MainActivity : lance la demande de permission d'accès aux photos. */
@@ -46,6 +47,11 @@ class AndroidPlatform(private val context: Context) : PlatformActions {
 
     override fun canManageMedia(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && MediaStore.canManageMedia(context)
+
+    private val sharer = Sharer(context)
+
+    override suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean) =
+        sharer.share(photos, removeLocation, reduced)
 
     override fun applyReminders(settings: AppSettings) {
         Reminders.schedule(context, settings.reminder)

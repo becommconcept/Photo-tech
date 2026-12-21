@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -35,6 +39,7 @@ import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.PhotoGrid
 import com.becommconcept.phototech.ui.PhotoThumb
+import com.becommconcept.phototech.ui.ShareSheet
 import com.becommconcept.phototech.ui.TagDialog
 
 private val VIEWS = listOf("Chronologie", "Dossiers", "Carte")
@@ -159,6 +164,7 @@ fun FolderScreen(controller: AppController, folder: String, modifier: Modifier) 
 fun SelectableGrid(controller: AppController, photos: List<Photo>, modifier: Modifier) {
     var selected by remember(photos) { mutableStateOf(emptySet<Long>()) }
     var tagging by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     if (photos.isEmpty()) {
         EmptyState("Aucune photo", "Rien à afficher ici.", modifier)
         return
@@ -182,9 +188,17 @@ fun SelectableGrid(controller: AppController, photos: List<Photo>, modifier: Mod
                 controller,
                 photos.filter { it.id in selected },
                 onDone = { selected = emptySet() },
-                extra = { OutlinedButton(onClick = { tagging = true }) { Text("Taguer") } },
+                extra = {
+                    IconButton(onClick = { sharing = true }) {
+                        Icon(Icons.Filled.Share, contentDescription = "Partager")
+                    }
+                    OutlinedButton(onClick = { tagging = true }) { Text("Tag") }
+                },
             )
         }
+    }
+    if (sharing) {
+        ShareSheet(controller, photos.filter { it.id in selected }, onDismiss = { sharing = false })
     }
     if (tagging) {
         val tags by controller.tagStore.tags.collectAsState()
