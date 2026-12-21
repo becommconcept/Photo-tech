@@ -12,7 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import com.becommconcept.phototech.domain.Tab
 import com.becommconcept.phototech.model.AccessState
+import com.becommconcept.phototech.ui.LocalPhotoMap
 import com.becommconcept.phototech.ui.PhotoTechApp
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
 
@@ -53,7 +55,11 @@ class MainActivity : ComponentActivity() {
             handleIntent(intent)
         }
 
-        setContent { PhotoTechApp(app.controller) }
+        setContent {
+            CompositionLocalProvider(LocalPhotoMap provides { photos, onOpen -> OsmPhotoMap(photos, onOpen) }) {
+                PhotoTechApp(app.controller)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

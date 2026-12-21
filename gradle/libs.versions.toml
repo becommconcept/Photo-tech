@@ -10,6 +10,7 @@ workManager = "2.11.0"
 exifinterface = "1.4.2"
 mlkitText = "16.0.1"
 mlkitLabels = "17.0.9"
+osmdroid = "6.1.20"
 android-compileSdk = "37"
 android-compileSdkMinor = "2"
 android-targetSdk = "36"
@@ -28,6 +29,7 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitText" }
 mlkit-labels = { module = "com.google.mlkit:image-labeling", version.ref = "mlkitLabels" }
+osmdroid = { module = "org.osmdroid:osmdroid-android", version.ref = "osmdroid" }
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "workManager" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 

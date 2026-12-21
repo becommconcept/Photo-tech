@@ -45,6 +45,8 @@ import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.ui.AlbumPickerDialog
 import com.becommconcept.phototech.ui.ConfirmDialog
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.LocalPhotoMap
+import com.becommconcept.phototech.ui.MapPhoto
 import com.becommconcept.phototech.ui.NameDialog
 import com.becommconcept.phototech.ui.PhotoGrid
 import com.becommconcept.phototech.ui.PhotoThumb
@@ -73,10 +75,7 @@ fun AlbumsScreen(controller: AppController, modifier: Modifier) {
             0 -> PersonalAlbums(controller, state.photos)
             1 -> Timeline(controller, state.photos)
             2 -> Folders(controller, state.photos)
-            else -> EmptyState(
-                "Carte des photos",
-                "La carte arrive dans la prochaine version, avec les dossiers personnalisés et les tags.",
-            )
+            else -> PhotoMapView(controller)
         }
     }
 }
@@ -194,6 +193,34 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
                 controller.navigator.back()
             },
         )
+    }
+}
+
+@Composable
+private fun PhotoMapView(controller: AppController) {
+    val state by controller.state.collectAsState()
+    val map = LocalPhotoMap.current
+    val points = remember(state.photos, state.insights) {
+        state.photos.mapNotNull { p -> state.insights[p.id]?.location?.let { MapPhoto(p, it) } }
+    }
+    when {
+        map == null -> EmptyState("Carte indisponible", "La carte n'est pas encore disponible sur cet appareil.")
+        points.isEmpty() -> EmptyState(
+            if (state.insightProgress != null) "Analyse en cours…" else "Aucune photo localisée",
+            "Les photos dont la position GPS est connue apparaîtront ici.",
+        )
+        else -> Column(Modifier.fillMaxSize()) {
+            Text(
+                Format.count(points.size, "photo localisée", "photos localisées") +
+                    ". Touchez un cercle pour voir ses photos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            map(points) { group ->
+                controller.navigator.push(Screen.Viewer(group.map { it.id }, 0))
+            }
+        }
     }
 }
 

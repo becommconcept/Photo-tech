@@ -16,6 +16,9 @@
     <uses-permission
         android:name="android.permission.MANAGE_MEDIA"
         tools:ignore="ProtectedPermissions" />
+    <!-- Fonds de carte OpenStreetMap et nom des lieux -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Rappels de rangement -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

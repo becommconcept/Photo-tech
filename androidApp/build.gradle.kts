@@ -65,5 +65,6 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.labels)
+    implementation(libs.osmdroid)
     implementation(libs.kotlinx.coroutines.android)
 }
