@@ -34,6 +34,17 @@ data class LibraryState(
 }
 
 /** Décision prise sur une photo pendant le tri rapide. */
+/** Un tag, son nombre de photos et sa photo la plus récente. */
+data class TagStat(val tag: String, val count: Int, val latest: Photo)
+
+enum class TagOrder(val label: String) { RECENT("Récents"), COUNT("Plus utilisés"), NAME("Nom") }
+
+fun List<TagStat>.sortedBy(order: TagOrder): List<TagStat> = when (order) {
+    TagOrder.RECENT -> sortedByDescending { it.latest.dateTakenMillis }
+    TagOrder.COUNT -> sortedWith(compareByDescending<TagStat> { it.count }.thenBy { it.tag })
+    TagOrder.NAME -> sortedBy { it.tag }
+}
+
 data class SortDecision(val photo: Photo, val delete: Boolean)
 
 data class SortSession(
@@ -323,6 +334,18 @@ class AppController(
     fun deleteAlbum(name: String) {
         albumStore.delete(name)
         _state.update { it.copy(message = "Album « $name » supprimé (les photos sont conservées)") }
+    }
+
+    /** Statistiques par tag : nombre de photos et date de la photo la plus récente. */
+    fun tagStats(tags: Map<Long, Set<String>>, photos: List<Photo>): List<TagStat> {
+        val stats = HashMap<String, TagStat>()
+        photos.forEach { p ->
+            tags[p.id]?.forEach { t ->
+                val old = stats[t]
+                stats[t] = TagStat(t, (old?.count ?: 0) + 1, maxOf(old?.latest ?: p, p, compareBy { it.dateTakenMillis }))
+            }
+        }
+        return stats.values.toList()
     }
 
     /** Tous les tags avec leur nombre de photos, les plus utilisés d'abord. */

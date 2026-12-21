@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import com.becommconcept.phototech.domain.TagOrder
+import com.becommconcept.phototech.domain.sortedBy
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,13 +38,16 @@ import com.becommconcept.phototech.ui.NameDialog
 fun TagsScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     val tags by controller.tagStore.tags.collectAsState()
-    var byName by rememberSaveable { mutableStateOf(false) }
+    var order by rememberSaveable { mutableStateOf(TagOrder.RECENT) }
+    var find by rememberSaveable { mutableStateOf("") }
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    val all = remember(state.photos, tags, byName) {
-        controller.allTags(tags, state.photos).let { list -> if (byName) list.sortedBy { it.first } else list }
+    val all = remember(state.photos, tags, order, find) {
+        val f = find.trim().lowercase()
+        controller.tagStats(tags, state.photos).filter { f.isEmpty() || f in it.tag }.sortedBy(order)
+            .map { Triple(it.tag, it.count, it.latest) }
     }
-    if (all.isEmpty()) {
+    if (all.isEmpty() && find.isBlank()) {
         EmptyState(
             "Aucun tag",
             "Ouvrez une photo et touchez « + Tag », ou sélectionnez des photos (appui long) puis « Tag ».",
@@ -50,18 +56,25 @@ fun TagsScreen(controller: AppController, modifier: Modifier) {
         return
     }
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Trier par", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
-            FilterChip(selected = !byName, onClick = { byName = false }, label = { Text("Nombre de photos") })
-            FilterChip(
-                selected = byName,
-                onClick = { byName = true },
-                label = { Text("Nom") },
-                modifier = Modifier.padding(start = 8.dp),
-            )
+        OutlinedTextField(
+            value = find,
+            onValueChange = { find = it },
+            singleLine = true,
+            placeholder = { Text("Trouver un tag") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TagOrder.entries.forEach { o ->
+                FilterChip(
+                    selected = order == o,
+                    onClick = { order = o },
+                    label = { Text(o.label) },
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
         }
         LazyColumn(Modifier.weight(1f)) {
-            items(all, key = { it.first }) { (tag, count) ->
+            items(all, key = { it.first }) { (tag, count, latest) ->
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable { controller.navigator.push(Screen.TagPhotos(tag)) }
@@ -71,7 +84,8 @@ fun TagsScreen(controller: AppController, modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(tag, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            Format.count(count, "photo"),
+                            Format.count(count, "photo") + " · dernière en " +
+                                Format.monthName(latest.month) + " " + latest.year,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

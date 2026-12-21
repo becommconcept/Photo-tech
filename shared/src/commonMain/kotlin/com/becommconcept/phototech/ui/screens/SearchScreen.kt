@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,10 @@ import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
+import com.becommconcept.phototech.ui.DateFilter
+import com.becommconcept.phototech.ui.DateFilterDialog
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.TagBrowser
 
 /**
  * Recherche par tag, année, mois, dossier ou nom de fichier.
@@ -42,7 +46,14 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val tags by controller.tagStore.tags.collectAsState()
-    val results = remember(state.photos, tags, state.insights, query) { search(state.photos, tags, state.insights, query) }
+    var date by remember { mutableStateOf<DateFilter?>(null) }
+    var pickingDate by remember { mutableStateOf(false) }
+    val results = remember(state.photos, tags, state.insights, query, date) {
+        val base = if (query.isBlank()) (if (date != null) state.photos else emptyList())
+        else search(state.photos, tags, state.insights, query)
+        date?.let { d -> base.filter { d.matches(it) } } ?: base
+    }
+    val stats = remember(state.photos, tags) { controller.tagStats(tags, state.photos) }
     // Auto-complétion : tags, lieux et contenus connus qui commencent par le dernier mot tapé.
     val vocabulary = remember(tags, state.insights) {
         (tags.values.flatten() + state.insights.values.flatMap { i ->
@@ -61,6 +72,14 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
             placeholder = { Text("Ex. : plage 2025, Lyon, facture, wi-fi") },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = date != null,
+                onClick = { pickingDate = true },
+                label = { Text("Date : " + (date?.label ?: "toutes")) },
+            )
+            if (date != null) TextButton(onClick = { date = null }) { Text("Effacer") }
+        }
         if (completions.isNotEmpty()) {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 completions.forEach { c ->
@@ -72,7 +91,7 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
             }
         }
         when {
-            query.isBlank() -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            query.isBlank() && date == null -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Text(
                     "Tapez un tag, un lieu, un objet (plage, chien…), un mot écrit sur la photo, une année, " +
                         "un mois ou un dossier. Plusieurs mots se combinent, par exemple « plage 2025 ».",
@@ -94,14 +113,10 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        allTags.forEach { (tag, count) ->
-                            SuggestionChip(onClick = { query = tag }, label = { Text("$tag · $count") })
-                        }
-                    }
+                    TagBrowser(stats, onPick = { query = it }, modifier = Modifier.padding(bottom = 24.dp))
                 }
             }
-            results.isEmpty() -> EmptyState("Aucun résultat", "Aucune photo ne correspond à « $query ».")
+            results.isEmpty() -> EmptyState("Aucun résultat", "Aucune photo ne correspond à cette recherche.")
             else -> {
                 Text(
                     Format.count(results.size, "résultat"),
@@ -110,6 +125,12 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                 )
                 SelectableGrid(controller, results, Modifier)
             }
+        }
+    }
+    if (pickingDate) {
+        DateFilterDialog(state.photos, date, onDismiss = { pickingDate = false }) {
+            date = it
+            pickingDate = false
         }
     }
 }
