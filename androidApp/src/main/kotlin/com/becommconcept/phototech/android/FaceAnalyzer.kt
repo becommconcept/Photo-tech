@@ -1,0 +1,171 @@
+package com.becommconcept.phototech.android
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import com.becommconcept.phototech.model.Face
+import com.google.android.gms.tasks.Task
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.tensorflow.lite.Interpreter
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import kotlin.coroutines.resume
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Détection des visages (ML Kit) et calcul de leur empreinte (GhostFaceNet, TensorFlow Lite),
+ * entièrement sur le téléphone. Les vignettes des visages sont gardées dans les fichiers privés de l'appli.
+ */
+class FaceAnalyzer(private val context: Context) {
+    private val thumbDir = File(context.filesDir, "faces").apply { mkdirs() }
+    private val cache = FaceCache(File(context.filesDir, "faces.bin"))
+    private val detector by lazy {
+        FaceDetection.getClient(
+            FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setMinFaceSize(0.08f)
+                .build(),
+        )
+    }
+    private val interpreter by lazy {
+        val fd = context.assets.openFd("ghostfacenet.tflite")
+        val buffer = FileInputStream(fd.fileDescriptor).channel
+            .map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+        Interpreter(buffer, Interpreter.Options().setNumThreads(2))
+    }
+
+    /** Visages en cache pour cette photo, ou null s'il faut l'analyser. */
+    fun cached(photoId: Long, modified: Long): List<Face>? = cache.get(photoId, modified)?.let { embs ->
+        embs.mapIndexed { i, e -> Face(photoId, i, thumbFile(photoId, i).toURI().toString(), e) }
+    }
+
+    suspend fun analyze(photoId: Long, modified: Long, bitmap: Bitmap): List<Face> {
+        val detected = runCatching { detector.process(InputImage.fromBitmap(bitmap, 0)).await() }.getOrDefault(emptyList())
+        val faces = ArrayList<Face>()
+        detected
+            .filter { it.boundingBox.width() >= 48 && it.boundingBox.height() >= 48 }
+            .take(12)
+            .forEachIndexed { i, f ->
+                val crop = alignedCrop(bitmap, f.boundingBox.exactCenterX(), f.boundingBox.exactCenterY(),
+                    max(f.boundingBox.width(), f.boundingBox.height()).toFloat(), f.headEulerAngleZ) ?: return@forEachIndexed
+                val emb = runCatching { embed(crop) }.getOrNull()
+                if (emb != null) {
+                    val thumb = Bitmap.createScaledBitmap(crop, 128, 128, true)
+                    runCatching { thumbFile(photoId, i).outputStream().use { thumb.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
+                    if (thumb !== crop) thumb.recycle()
+                    faces += Face(photoId, i, thumbFile(photoId, i).toURI().toString(), emb)
+                }
+                crop.recycle()
+            }
+        cache.put(photoId, modified, faces.map { it.embedding })
+        return faces
+    }
+
+    fun save() = cache.save()
+
+    private fun thumbFile(photoId: Long, index: Int) = File(thumbDir, "${photoId}_$index.jpg")
+
+    /** Carré centré sur le visage, redressé selon l'inclinaison de la tête, en 112 × 112. */
+    private fun alignedCrop(src: Bitmap, cx: Float, cy: Float, size: Float, roll: Float): Bitmap? {
+        val side = (size * 1.15f).roundToInt().coerceAtLeast(32)
+        val out = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
+        val m = Matrix()
+        m.postTranslate(-cx, -cy)
+        m.postRotate(-roll)
+        m.postScale(112f / side, 112f / side)
+        m.postTranslate(56f, 56f)
+        Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private fun embed(face: Bitmap): ByteArray {
+        val input = ByteBuffer.allocateDirect(112 * 112 * 3 * 4).order(ByteOrder.nativeOrder())
+        val px = IntArray(112 * 112)
+        face.getPixels(px, 0, 112, 0, 0, 112, 112)
+        for (p in px) {
+            input.putFloat((((p shr 16) and 0xFF) - 127.5f) / 128f)
+            input.putFloat((((p shr 8) and 0xFF) - 127.5f) / 128f)
+            input.putFloat(((p and 0xFF) - 127.5f) / 128f)
+        }
+        input.rewind()
+        val output = Array(1) { FloatArray(512) }
+        interpreter.run(input, output)
+        val v = output[0]
+        var n = 0f
+        for (x in v) n += x * x
+        val inv = if (n > 0) 1f / sqrt(n) else 0f
+        return ByteArray(512) { (v[it] * inv * 127f).roundToInt().coerceIn(-127, 127).toByte() }
+    }
+}
+
+private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
+    addOnSuccessListener { cont.resume(it) }
+    addOnFailureListener { cont.resumeWith(Result.failure(it)) }
+}
+
+/** Empreintes des visages par photo, dans un fichier binaire : id, date de modif, nombre, puis 512 octets par visage. */
+private class FaceCache(private val file: File) {
+    private val entries = HashMap<Long, Pair<Long, List<ByteArray>>>()
+    private var loaded = false
+    private var dirty = false
+
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (!file.exists()) return
+        runCatching {
+            DataInputStream(file.inputStream().buffered()).use { inp ->
+                while (inp.available() > 0) {
+                    val id = inp.readLong()
+                    val modified = inp.readLong()
+                    val count = inp.readInt()
+                    val list = List(count) { ByteArray(512).also { b -> inp.readFully(b) } }
+                    entries[id] = modified to list
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun get(id: Long, modified: Long): List<ByteArray>? {
+        ensureLoaded()
+        val (m, list) = entries[id] ?: return null
+        return list.takeIf { m == modified }
+    }
+
+    @Synchronized
+    fun put(id: Long, modified: Long, list: List<ByteArray>) {
+        ensureLoaded()
+        entries[id] = modified to list
+        dirty = true
+    }
+
+    @Synchronized
+    fun save() {
+        if (!dirty) return
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        DataOutputStream(tmp.outputStream().buffered()).use { out ->
+            entries.forEach { (id, pair) ->
+                out.writeLong(id)
+                out.writeLong(pair.first)
+                out.writeInt(pair.second.size)
+                pair.second.forEach { out.write(it) }
+            }
+        }
+        tmp.renameTo(file)
+        dirty = false
+    }
+}

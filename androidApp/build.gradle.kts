@@ -57,6 +57,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    androidResources {
+        // Le modèle de visages est lu directement depuis l'APK (mappé en mémoire).
+        noCompress += "tflite"
+    }
+
     packaging {
         // Bibliothèques natives compressées dans l'APK : téléchargement plus léger.
         jniLibs.useLegacyPackaging = true
@@ -76,5 +81,7 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.labels)
     implementation(libs.osmdroid)
+    implementation(libs.mlkit.faces)
+    implementation(libs.litert)
     implementation(libs.kotlinx.coroutines.android)
 }

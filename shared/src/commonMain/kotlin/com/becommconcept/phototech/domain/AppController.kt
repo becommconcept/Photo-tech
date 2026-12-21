@@ -2,6 +2,8 @@ package com.becommconcept.phototech.domain
 
 import com.becommconcept.phototech.model.AccessState
 import com.becommconcept.phototech.model.DuplicateGroup
+import com.becommconcept.phototech.model.Face
+import com.becommconcept.phototech.model.Person
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
 import com.becommconcept.phototech.model.TagSuggestion
@@ -27,6 +29,8 @@ data class LibraryState(
     val insights: Map<Long, PhotoInsight> = emptyMap(),
     /** Progression de l'analyse du contenu, de 0 à 1, ou null quand elle est finie. */
     val insightProgress: Float? = null,
+    /** Personnes reconnues (visages regroupés). */
+    val people: List<Person> = emptyList(),
     val message: String? = null,
 ) {
     val totalBytes: Long get() = photos.sumOf { it.sizeBytes }
@@ -62,6 +66,7 @@ class AppController(
     val settingsStore: SettingsStore,
     val tagStore: TagStore,
     val albumStore: AlbumStore,
+    val personStore: PersonStore,
     val platform: PlatformActions,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -136,6 +141,47 @@ class AppController(
         }
         runCatching { library.saveHashCache() }
         _state.update { it.copy(insights = HashMap(insights), insightProgress = null) }
+        recomputePeople()
+    }
+
+    // ---- Personnes ----
+
+    private var peopleJob: Job? = null
+
+    fun recomputePeople() {
+        peopleJob?.cancel()
+        peopleJob = scope.launch {
+            val s = _state.value
+            val present = s.photos.map { it.id }.toSet()
+            val faces = s.insights.values.flatMap { it.faces }.filter { it.photoId in present }
+            val people = FaceClusterer.cluster(faces, personStore.names.value)
+            _state.update { it.copy(people = people) }
+        }
+    }
+
+    fun namePerson(person: Person, raw: String) {
+        val name = raw.trim().replace(Regex("\\s+"), " ")
+        if (name.isEmpty()) return
+        personStore.assign(person.faces.map { it.key }, name)
+        _state.update { it.copy(message = "Personne nommée « $name »") }
+        recomputePeople()
+    }
+
+    fun hidePerson(person: Person) {
+        personStore.assign(person.faces.map { it.key }, FaceClusterer.HIDDEN)
+        _state.update { it.copy(message = "Personne masquée") }
+        recomputePeople()
+    }
+
+    /** Retire un visage d'une personne (erreur de regroupement). */
+    fun removeFaceFromPerson(face: Face) {
+        personStore.assign(listOf(face.key), FaceClusterer.HIDDEN)
+        recomputePeople()
+    }
+
+    fun unnamePerson(person: Person) {
+        personStore.clear(person.faces.map { it.key })
+        recomputePeople()
     }
 
     // ---- Suggestions de tags ----

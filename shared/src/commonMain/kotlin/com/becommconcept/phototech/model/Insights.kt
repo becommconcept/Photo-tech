@@ -15,6 +15,8 @@ data class PhotoInsight(
     val labels: List<String> = emptyList(),
     /** Texte lu sur l'image, en minuscules. */
     val text: String = "",
+    /** Visages détectés. */
+    val faces: List<Face> = emptyList(),
 )
 
 enum class SuggestionKind(val label: String) {

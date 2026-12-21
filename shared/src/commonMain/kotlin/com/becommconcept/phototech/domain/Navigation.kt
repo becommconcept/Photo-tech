@@ -22,6 +22,8 @@ sealed interface Screen {
     data class Folder(val folder: String) : Screen
     data object Tags : Screen
     data object Suggestions : Screen
+    data object People : Screen
+    data class PersonPhotos(val key: String) : Screen
     data class TagPhotos(val tag: String) : Screen
     data class Album(val name: String) : Screen
     data class Viewer(val photoIds: List<Long>, val startIndex: Int) : Screen

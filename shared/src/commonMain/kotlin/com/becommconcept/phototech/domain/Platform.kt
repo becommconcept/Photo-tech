@@ -44,6 +44,13 @@ interface TagStore {
     fun delete(tag: String)
 }
 
+/** Noms donnés aux personnes : clé de visage → nom (vide = visage masqué). */
+interface PersonStore {
+    val names: StateFlow<Map<String, String>>
+    fun assign(faceKeys: Collection<String>, name: String)
+    fun clear(faceKeys: Collection<String>)
+}
+
 /** Albums personnels, propres à l'application : les fichiers ne sont jamais déplacés. */
 interface AlbumStore {
     /** Nom de l'album → photos, dans l'ordre d'ajout. */

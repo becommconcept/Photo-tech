@@ -47,16 +47,21 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     val tags by controller.tagStore.tags.collectAsState()
     var date by remember { mutableStateOf<DateFilter?>(null) }
+    val peopleByPhoto = remember(state.people) {
+        val m = HashMap<Long, MutableList<String>>()
+        state.people.forEach { p -> p.name?.let { n -> p.photoIds.forEach { m.getOrPut(it) { ArrayList() } += n.lowercase() } } }
+        m as Map<Long, List<String>>
+    }
     var pickingDate by remember { mutableStateOf(false) }
-    val results = remember(state.photos, tags, state.insights, query, date) {
+    val results = remember(state.photos, tags, state.insights, peopleByPhoto, query, date) {
         val base = if (query.isBlank()) (if (date != null) state.photos else emptyList())
-        else search(state.photos, tags, state.insights, query)
+        else search(state.photos, tags, state.insights, peopleByPhoto, query)
         date?.let { d -> base.filter { d.matches(it) } } ?: base
     }
     val stats = remember(state.photos, tags) { controller.tagStats(tags, state.photos) }
     // Auto-complétion : tags, lieux et contenus connus qui commencent par le dernier mot tapé.
-    val vocabulary = remember(tags, state.insights) {
-        (tags.values.flatten() + state.insights.values.flatMap { i ->
+    val vocabulary = remember(tags, state.insights, state.people) {
+        (tags.values.flatten() + state.people.mapNotNull { it.name?.lowercase() } + state.insights.values.flatMap { i ->
             i.labels + listOfNotNull(i.place?.city?.lowercase(), i.place?.country?.lowercase())
         }).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
@@ -98,6 +103,13 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (state.people.isNotEmpty()) {
+                    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Personnes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { controller.navigator.push(Screen.People) }) { Text("Tout voir") }
+                    }
+                    PeopleRow(controller, state.people)
+                }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Vos tags", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (allTags.isNotEmpty()) {
@@ -139,6 +151,7 @@ private fun search(
     photos: List<Photo>,
     tags: Map<Long, Set<String>>,
     insights: Map<Long, PhotoInsight>,
+    people: Map<Long, List<String>>,
     query: String,
 ): List<Photo> {
     val q = query.lowercase().trim()
@@ -150,6 +163,7 @@ private fun search(
     return photos.filter { p ->
         val haystack = buildString {
             tags[p.id]?.forEach { append(it).append(' ') }
+            people[p.id]?.forEach { append(it).append(' ') }
             insights[p.id]?.let { i ->
                 i.place?.let { append(it.label.lowercase()).append(' ') }
                 i.labels.forEach { append(it).append(' ') }

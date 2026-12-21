@@ -20,6 +20,7 @@ class PhotoTechApplication : Application() {
             settingsStore = PrefsSettingsStore(this),
             tagStore = FileTagStore(this),
             albumStore = FileAlbumStore(this),
+            personStore = FilePersonStore(this),
             platform = platform,
         )
         Reminders.createChannel(this)

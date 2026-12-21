@@ -1,0 +1,4 @@
+Modèle de reconnaissance de visages : GhostFaceNet (W1.3, S1, ArcFace)
+Source : https://github.com/HamadYA/GhostFaceNets (licence MIT, Copyright (c) 2022 HamadYA)
+Définition Keras reprise de deepface (https://github.com/serengil/deepface, licence MIT),
+converti en TensorFlow Lite (float16) pour Photo-tech.

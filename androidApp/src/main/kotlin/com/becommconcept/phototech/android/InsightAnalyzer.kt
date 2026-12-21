@@ -38,23 +38,33 @@ class InsightAnalyzer(private val context: Context) {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val geocoder by lazy { if (Geocoder.isPresent()) Geocoder(context, Locale.FRENCH) else null }
 
+    private val faceAnalyzer = FaceAnalyzer(context)
+
     suspend fun analyze(photo: Photo, uri: Uri): PhotoInsight? {
         val cached = cache.get(photo)
+        var faces = faceAnalyzer.cached(photo.id, photo.dateModifiedSeconds)
+        var bitmap: Bitmap? = null
+        if (cached == null || faces == null) {
+            bitmap = runCatching { loadSmall(uri) }.getOrNull() ?: return null
+        }
         val base = cached ?: run {
             val location = readLocation(uri)
-            val bitmap = runCatching { loadSmall(uri) }.getOrNull() ?: return null
-            val labels = runCatching { labels(bitmap) }.getOrDefault(emptyList())
-            val text = runCatching { text(bitmap) }.getOrDefault("")
-            bitmap.recycle()
+            val labels = runCatching { labels(bitmap!!) }.getOrDefault(emptyList())
+            val text = runCatching { text(bitmap!!) }.getOrDefault("")
             PhotoInsight(location = location, labels = labels, text = text).also { cache.put(photo, it) }
         }
+        if (faces == null) {
+            faces = runCatching { faceAnalyzer.analyze(photo.id, photo.dateModifiedSeconds, bitmap!!) }.getOrDefault(emptyList())
+        }
+        bitmap?.recycle()
         val place = base.location?.let { placeOf(it) }
-        return base.copy(place = place)
+        return base.copy(place = place, faces = faces)
     }
 
     fun save() {
         cache.save()
         placeCache.save()
+        faceAnalyzer.save()
     }
 
     private fun readLocation(uri: Uri): GeoPoint? = runCatching {
