@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -175,7 +176,12 @@ private fun openViewer(controller: AppController, photos: List<Photo>, photo: Ph
 }
 
 @Composable
-fun DeleteBar(controller: AppController, toDelete: List<Photo>, onDone: () -> Unit) {
+fun DeleteBar(
+    controller: AppController,
+    toDelete: List<Photo>,
+    onDone: () -> Unit,
+    extra: (@Composable RowScope.() -> Unit)? = null,
+) {
     var confirm by remember { mutableStateOf(false) }
     BottomActionBar {
         Text(
@@ -184,11 +190,12 @@ fun DeleteBar(controller: AppController, toDelete: List<Photo>, onDone: () -> Un
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
+        extra?.invoke(this)
         Button(
             onClick = { confirm = true },
             enabled = toDelete.isNotEmpty(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-        ) { Text("Mettre à la corbeille") }
+        ) { Text("Corbeille") }
     }
     if (confirm) {
         AlertDialog(

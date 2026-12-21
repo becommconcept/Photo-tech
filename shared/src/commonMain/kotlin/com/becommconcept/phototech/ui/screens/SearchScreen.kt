@@ -1,6 +1,12 @@
 package com.becommconcept.phototech.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,14 +28,17 @@ import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.ui.EmptyState
 
 /**
- * Recherche simple de la première version : par année, mois, dossier ou nom de fichier.
- * La recherche par tags, lieux et texte des photos arrive en V1.
+ * Recherche de la première version : par tag, année, mois, dossier ou nom de fichier.
+ * La recherche par lieux et texte des photos arrive en V1.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(state.photos, query) { search(state.photos, query) }
+    val tags by controller.tagStore.tags.collectAsState()
+    val results = remember(state.photos, tags, query) { search(state.photos, tags, query) }
+    val allTags = remember(state.photos, tags) { controller.allTags(tags, state.photos) }
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
@@ -39,11 +48,34 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         when {
-            query.isBlank() -> EmptyState(
-                "Chercher une photo",
-                "Tapez une année, un mois ou un nom de dossier. Plusieurs mots se combinent, par exemple « juillet 2025 ». " +
-                    "La recherche par lieu, par tag et dans le texte des photos arrive dans la prochaine version.",
-            )
+            query.isBlank() -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Text(
+                    "Tapez un tag, une année, un mois ou un nom de dossier. Plusieurs mots se combinent, " +
+                        "par exemple « vacances 2025 ». La recherche par lieu et dans le texte des photos arrive " +
+                        "dans la prochaine version.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Vos tags",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
+                )
+                if (allTags.isEmpty()) {
+                    Text(
+                        "Aucun tag pour l'instant. Ouvrez une photo et touchez « + Tag », ou faites un appui long " +
+                            "sur des photos d'un album pour les taguer ensemble.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        allTags.forEach { (tag, count) ->
+                            SuggestionChip(onClick = { query = tag }, label = { Text("$tag · $count") })
+                        }
+                    }
+                }
+            }
             results.isEmpty() -> EmptyState("Aucun résultat", "Aucune photo ne correspond à « $query ».")
             else -> {
                 Text(
@@ -57,11 +89,16 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
     }
 }
 
-private fun search(photos: List<Photo>, query: String): List<Photo> {
-    val words = query.lowercase().split(' ', ',').filter { it.isNotBlank() }
-    if (words.isEmpty()) return emptyList()
+private fun search(photos: List<Photo>, tags: Map<Long, Set<String>>, query: String): List<Photo> {
+    val q = query.lowercase().trim()
+    if (q.isEmpty()) return emptyList()
+    // Un tag de plusieurs mots tapé en entier (« espagne 2026 ») est cherché tel quel.
+    val exactTag = photos.filter { q in tags[it.id].orEmpty() }
+    if (exactTag.isNotEmpty()) return exactTag
+    val words = q.split(' ', ',').filter { it.isNotBlank() }
     return photos.filter { p ->
         val haystack = buildString {
+            tags[p.id]?.forEach { append(it).append(' ') }
             append(p.year).append(' ')
             append(Format.monthName(p.month)).append(' ')
             append(p.folder.lowercase()).append(' ')

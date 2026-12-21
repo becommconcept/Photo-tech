@@ -1,7 +1,10 @@
 package com.becommconcept.phototech.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,10 +15,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +38,9 @@ import coil3.compose.AsyncImage
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.TagDialog
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: Int) {
     val state by controller.state.collectAsState()
@@ -44,6 +51,8 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
     }
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
     var confirm by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
+    val tags by controller.tagStore.tags.collectAsState()
     val current = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -69,10 +78,42 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                     color = Color.White.copy(alpha = 0.75f),
                 )
             }
+            TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
             IconButton(onClick = { confirm = true }) {
                 Icon(Icons.Filled.Delete, contentDescription = "Mettre à la corbeille", tint = Color.White)
             }
         }
+        val currentTags = tags[current.id].orEmpty().sorted()
+        if (currentTags.isNotEmpty()) {
+            FlowRow(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().safeDrawingPadding()
+                    .background(Color.Black.copy(alpha = 0.4f)).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                currentTags.forEach { tag ->
+                    InputChip(
+                        selected = false,
+                        onClick = { controller.removeTag(listOf(current), tag) },
+                        label = { Text(tag, color = Color.White) },
+                        trailingIcon = {
+                            Icon(Icons.Filled.Close, contentDescription = "Retirer le tag $tag", tint = Color.White)
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (tagging) {
+        TagDialog(
+            photoCount = 1,
+            existing = controller.allTags(tags, state.photos).map { it.first }
+                .filter { it !in tags[current.id].orEmpty() },
+            onDismiss = { tagging = false },
+            onConfirm = { tag ->
+                controller.addTag(listOf(current), tag)
+                tagging = false
+            },
+        )
     }
     if (confirm) {
         AlertDialog(

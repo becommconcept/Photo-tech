@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,6 +35,7 @@ import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.PhotoGrid
 import com.becommconcept.phototech.ui.PhotoThumb
+import com.becommconcept.phototech.ui.TagDialog
 
 private val VIEWS = listOf("Chronologie", "Dossiers", "Carte")
 
@@ -154,7 +157,8 @@ fun FolderScreen(controller: AppController, folder: String, modifier: Modifier) 
 /** Grille : un appui ouvre la photo ; un appui long démarre la sélection pour supprimer. */
 @Composable
 fun SelectableGrid(controller: AppController, photos: List<Photo>, modifier: Modifier) {
-    var selected by remember(photos) { androidx.compose.runtime.mutableStateOf(emptySet<Long>()) }
+    var selected by remember(photos) { mutableStateOf(emptySet<Long>()) }
+    var tagging by remember { mutableStateOf(false) }
     if (photos.isEmpty()) {
         EmptyState("Aucune photo", "Rien à afficher ici.", modifier)
         return
@@ -174,7 +178,26 @@ fun SelectableGrid(controller: AppController, photos: List<Photo>, modifier: Mod
             onLongClick = { p -> selected = if (p.id in selected) selected - p.id else selected + p.id },
         )
         if (selected.isNotEmpty()) {
-            DeleteBar(controller, photos.filter { it.id in selected }, onDone = { selected = emptySet() })
+            DeleteBar(
+                controller,
+                photos.filter { it.id in selected },
+                onDone = { selected = emptySet() },
+                extra = { OutlinedButton(onClick = { tagging = true }) { Text("Taguer") } },
+            )
         }
+    }
+    if (tagging) {
+        val tags by controller.tagStore.tags.collectAsState()
+        val state by controller.state.collectAsState()
+        TagDialog(
+            photoCount = selected.size,
+            existing = controller.allTags(tags, state.photos).map { it.first },
+            onDismiss = { tagging = false },
+            onConfirm = { tag ->
+                controller.addTag(photos.filter { it.id in selected }, tag)
+                tagging = false
+                selected = emptySet()
+            },
+        )
     }
 }

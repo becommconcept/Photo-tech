@@ -26,6 +26,14 @@ interface PhotoLibrary {
     suspend fun deleteForever(photos: List<Photo>): Boolean
 }
 
+/** Mots-clés posés par l'utilisateur sur ses photos, enregistrés sur le téléphone. */
+interface TagStore {
+    /** Pour chaque photo (par identifiant), ses tags. */
+    val tags: StateFlow<Map<Long, Set<String>>>
+    fun add(photoIds: Collection<Long>, tag: String)
+    fun remove(photoIds: Collection<Long>, tag: String)
+}
+
 interface SettingsStore {
     val settings: StateFlow<AppSettings>
     fun update(transform: (AppSettings) -> AppSettings)

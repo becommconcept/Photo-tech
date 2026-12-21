@@ -3,8 +3,10 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// Numéro de version : fourni par GitHub Actions (numéro du build), 1 en local.
-val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// Numéro de version = nombre de commits : il augmente à chaque modification,
+// identique en local et dans GitHub Actions, donc chaque APK s'installe par-dessus la précédente.
+val buildNumber = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+    .standardOutput.asText.get().trim().toIntOrNull() ?: 1
 
 android {
     namespace = "com.becommconcept.phototech"

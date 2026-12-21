@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # nécessaire pour numéroter les versions
 
       - uses: actions/setup-java@v4
         with:
@@ -33,12 +35,14 @@ jobs:
       - name: Renommer l'APK
         run: |
           mkdir -p dist
-          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "dist/Photo-tech-0.1.${GITHUB_RUN_NUMBER}.apk"
+          VERSION="0.1.$(git rev-list --count HEAD)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "dist/Photo-tech-$VERSION.apk"
 
       - name: Joindre l'APK au build
         uses: actions/upload-artifact@v4
         with:
-          name: Photo-tech-0.1.${{ github.run_number }}
+          name: Photo-tech-${{ env.VERSION }}
           path: dist/*.apk
 
       # Sur main : publie l'APK dans une « Release » GitHub, téléchargeable directement depuis le téléphone.
@@ -47,6 +51,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v0.1.${GITHUB_RUN_NUMBER}" dist/*.apk \
-            --title "Photo-tech 0.1.${GITHUB_RUN_NUMBER}" \
+          gh release create "v$VERSION" dist/*.apk \
+            --title "Photo-tech $VERSION" \
             --notes "APK construite automatiquement depuis le commit ${GITHUB_SHA::7}. Installez-la par-dessus la version précédente."

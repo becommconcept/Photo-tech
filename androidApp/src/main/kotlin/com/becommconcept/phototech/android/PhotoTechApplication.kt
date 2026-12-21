@@ -18,6 +18,7 @@ class PhotoTechApplication : Application() {
         controller = AppController(
             library = AndroidPhotoLibrary(this, mediaRequester),
             settingsStore = PrefsSettingsStore(this),
+            tagStore = FileTagStore(this),
             platform = platform,
         )
         Reminders.createChannel(this)

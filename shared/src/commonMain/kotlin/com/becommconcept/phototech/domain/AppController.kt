@@ -43,6 +43,7 @@ data class SortSession(
 class AppController(
     val library: PhotoLibrary,
     val settingsStore: SettingsStore,
+    val tagStore: TagStore,
     val platform: PlatformActions,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -199,7 +200,29 @@ class AppController(
         _sort.value = SortSession()
     }
 
+    // ---- Tags ----
+
+    fun addTag(photos: Collection<Photo>, raw: String) {
+        val tag = normalizeTag(raw)
+        if (tag.isEmpty() || photos.isEmpty()) return
+        tagStore.add(photos.map { it.id }, tag)
+        _state.update { it.copy(message = "Tag « $tag » ajouté à " + Format.count(photos.size, "photo")) }
+    }
+
+    fun removeTag(photos: Collection<Photo>, tag: String) = tagStore.remove(photos.map { it.id }, tag)
+
+    /** Tous les tags avec leur nombre de photos, les plus utilisés d'abord. */
+    fun allTags(tags: Map<Long, Set<String>>, photos: List<Photo>): List<Pair<String, Int>> {
+        val present = photos.map { it.id }.toSet()
+        return tags.filterKeys { it in present }.values.flatten()
+            .groupingBy { it }.eachCount()
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key to it.value }
+    }
+
     companion object {
+        fun normalizeTag(raw: String): String = raw.trim().replace(Regex("\\s+"), " ").lowercase()
+
         const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }
