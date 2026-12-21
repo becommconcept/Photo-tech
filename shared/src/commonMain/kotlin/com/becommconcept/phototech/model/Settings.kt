@@ -28,4 +28,6 @@ data class AppSettings(
     val reviewedIds: Set<Long> = emptySet(),
     /** Suggestions de tags refusées (clé « TYPE:tag »). */
     val dismissedSuggestions: Set<String> = emptySet(),
+    /** Photos similaires masquées : identifiant → date (ms) jusqu'à laquelle elles ne ressortent pas. */
+    val snoozedSimilar: Map<Long, Long> = emptyMap(),
 )

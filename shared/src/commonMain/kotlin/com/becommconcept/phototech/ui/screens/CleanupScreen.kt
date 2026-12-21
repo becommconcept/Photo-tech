@@ -43,9 +43,11 @@ import com.becommconcept.phototech.ui.PhotoThumb
 @Composable
 fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifier) {
     val state by controller.state.collectAsState()
+    val settings by controller.settingsStore.settings.collectAsState()
     when (kind) {
         CleanupKind.EXACT, CleanupKind.SIMILAR -> {
-            val groups = if (kind == CleanupKind.EXACT) state.exactGroups else state.similarGroups
+            val groups = if (kind == CleanupKind.EXACT) state.exactGroups
+            else remember(state.similarGroups, settings.snoozedSimilar) { controller.visibleSimilarGroups(state) }
             GroupsCleanup(controller, kind, groups, state.analysisProgress != null, modifier)
         }
         CleanupKind.SCREENSHOTS -> GridCleanup(
@@ -104,11 +106,17 @@ private fun GroupsCleanup(
             items(groups, key = { it.photos.first().id }) { group ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(
-                            Format.count(group.photos.size, "photo") + " · " +
-                                Format.date(group.keep.day, group.keep.month, group.keep.year),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                Format.count(group.photos.size, "photo") + " · " +
+                                    Format.date(group.keep.day, group.keep.month, group.keep.year),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (kind == CleanupKind.SIMILAR) {
+                                TextButton(onClick = { controller.snoozeSimilar(group) }) { Text("Masquer 1 an") }
+                            }
+                        }
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(top = 8.dp),

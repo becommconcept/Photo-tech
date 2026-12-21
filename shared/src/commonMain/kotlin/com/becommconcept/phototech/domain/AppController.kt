@@ -149,6 +149,23 @@ class AppController(
         return state.photos.filter { it.isScreenshot && it.dateTakenMillis < limit }
     }
 
+    /** Groupes de photos similaires, sans ceux masqués par l'utilisateur. */
+    fun visibleSimilarGroups(state: LibraryState = _state.value): List<DuplicateGroup> {
+        val now = platform.nowMillis()
+        val snoozed = settingsStore.settings.value.snoozedSimilar
+        return state.similarGroups.filterNot { g -> g.photos.all { (snoozed[it.id] ?: 0L) > now } }
+    }
+
+    /** Masque un groupe de photos similaires pendant [days] jours (il ressort si une nouvelle photo s'y ajoute). */
+    fun snoozeSimilar(group: DuplicateGroup, days: Int = 365) {
+        val until = platform.nowMillis() + days * DAY_MS
+        settingsStore.update { st ->
+            val now = platform.nowMillis()
+            st.copy(snoozedSimilar = st.snoozedSimilar.filterValues { it > now } + group.photos.associate { it.id to until })
+        }
+        _state.update { it.copy(message = "Ce groupe ne ressortira pas avant un an") }
+    }
+
     fun messagingImages(state: LibraryState = _state.value): List<Photo> =
         state.photos.filter { it.messagingSource != null }
 

@@ -39,7 +39,8 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
     val access by controller.access.collectAsState()
 
     val exactBytes = state.exactGroups.sumOf { it.reclaimableBytes }
-    val similarBytes = state.similarGroups.sumOf { it.reclaimableBytes }
+    val similarGroups = remember(state.similarGroups, settings.snoozedSimilar) { controller.visibleSimilarGroups(state) }
+    val similarBytes = similarGroups.sumOf { it.reclaimableBytes }
     val screenshots = controller.oldScreenshots(state)
     val messaging = controller.messagingImages(state)
     val screenshotsBytes = screenshots.sumOf { it.sizeBytes }
@@ -89,7 +90,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             InfoCard(
                 CleanupKind.SIMILAR.title,
                 Format.bytes(similarBytes),
-                Format.count(state.similarGroups.size, "groupe"),
+                Format.count(similarGroups.size, "groupe"),
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.SIMILAR)) },
             )
