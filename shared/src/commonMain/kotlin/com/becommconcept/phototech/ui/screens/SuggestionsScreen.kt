@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,7 @@ import com.becommconcept.phototech.model.TagSuggestion
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.NameDialog
 import com.becommconcept.phototech.ui.PhotoThumb
+import com.becommconcept.phototech.ui.TagDialog
 
 /** Tags proposés automatiquement (lieu, voyage, événement, contenu), à valider, modifier ou refuser. */
 @Composable
@@ -44,6 +46,8 @@ fun SuggestionsScreen(controller: AppController, modifier: Modifier) {
         controller.suggestions(state, tags)
     }
     var editing by remember { mutableStateOf<TagSuggestion?>(null) }
+    var picking by remember { mutableStateOf<TagSuggestion?>(null) }
+    val existingTags = remember(state.photos, tags) { controller.allTags(tags, state.photos).map { it.first } }
 
     if (suggestions.isEmpty()) {
         EmptyState(
@@ -79,13 +83,28 @@ fun SuggestionsScreen(controller: AppController, modifier: Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { controller.dismissSuggestion(s) }) { Text("Ignorer") }
                         TextButton(onClick = { editing = s }) { Text("Modifier") }
-                        Button(onClick = { controller.acceptSuggestion(s) }, modifier = Modifier.padding(start = 8.dp)) {
-                            Text("Ajouter le tag")
+                        if (existingTags.isNotEmpty()) {
+                            TextButton(onClick = { picking = s }) { Text("Tag existant") }
                         }
+                    }
+                    Button(onClick = { controller.acceptSuggestion(s) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Ajouter « ${s.tag} »")
                     }
                 }
             }
         }
+    }
+    picking?.let { s ->
+        // Applique un tag que l'utilisateur a déjà créé, au lieu du nom proposé.
+        TagDialog(
+            photoCount = s.photoIds.size,
+            existing = existingTags,
+            onDismiss = { picking = null },
+            onConfirm = { tag ->
+                picking = null
+                controller.acceptSuggestion(s, tag)
+            },
+        )
     }
     editing?.let { s ->
         NameDialog(
