@@ -1,5 +1,6 @@
 package com.becommconcept.phototech.android
 
+import com.becommconcept.phototech.BuildConfig
 import android.content.Context
 import android.content.Intent
 import android.net.Uri

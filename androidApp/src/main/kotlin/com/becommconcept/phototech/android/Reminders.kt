@@ -1,5 +1,6 @@
 package com.becommconcept.phototech.android
 
+import com.becommconcept.phototech.R
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
