@@ -106,15 +106,17 @@ private fun GroupsCleanup(
             items(groups, key = { it.photos.first().id }) { group ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                Format.count(group.photos.size, "photo") + " · " +
-                                    Format.date(group.keep.day, group.keep.month, group.keep.year),
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (kind == CleanupKind.SIMILAR) {
+                        Text(
+                            Format.count(group.photos.size, "photo") + " · " +
+                                Format.date(group.keep.day, group.keep.month, group.keep.year),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        if (kind == CleanupKind.SIMILAR) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { controller.snoozeSimilar(group) }) { Text("Masquer 1 an") }
+                                TextButton(onClick = { controller.snoozeSimilar(group, days = null) }) {
+                                    Text("Masquer pour toujours")
+                                }
                             }
                         }
                         LazyRow(
