@@ -28,6 +28,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import com.becommconcept.phototech.ui.TagFilter
+import com.becommconcept.phototech.ui.TagFilterBar
+import com.becommconcept.phototech.ui.filterByTag
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +60,47 @@ fun SortScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     val session by controller.sort.collectAsState()
     val settings by controller.settingsStore.settings.collectAsState()
-    val queue = remember(state.photos, session, settings.reviewedIds) { controller.sortQueue(state, session) }
+    val tags by controller.tagStore.tags.collectAsState()
+    var gallery by rememberSaveable { mutableStateOf(false) }
+    var filter by remember { mutableStateOf<TagFilter>(TagFilter.All) }
+    val fullQueue = remember(state.photos, session, settings.reviewedIds) { controller.sortQueue(state, session) }
+    val queue = remember(fullQueue, tags, filter) { fullQueue.filterByTag(filter, tags) }
     val pending = session.pendingDelete
 
+    Column(modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            listOf("Une par une", "Galerie").forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = gallery == (i == 1),
+                    onClick = { gallery = i == 1 },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                ) { Text(label) }
+            }
+        }
+        if (gallery) {
+            Text(
+                Format.count(fullQueue.size, "photo") + " à trier. Touchez pour sélectionner, appui long pour agrandir.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            SelectableGrid(controller, fullQueue, Modifier.weight(1f), sortMode = true)
+        } else {
+            TagFilterBar(controller, filter, { filter = it })
+            OneByOne(controller, state, session, queue, pending, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun OneByOne(
+    controller: AppController,
+    state: com.becommconcept.phototech.domain.LibraryState,
+    session: com.becommconcept.phototech.domain.SortSession,
+    queue: List<Photo>,
+    pending: List<Photo>,
+    modifier: Modifier,
+) {
     Column(modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

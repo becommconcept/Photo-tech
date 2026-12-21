@@ -34,14 +34,16 @@ fun TagDialog(
     photoCount: Int,
     existing: List<String>,
     onDismiss: () -> Unit,
+    title: String? = null,
+    confirmLabel: String = "Ajouter",
     onConfirm: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     val typed = AppController.normalizeTag(text)
-    val suggestions = existing.filter { typed.isEmpty() || (it.contains(typed) && it != typed) }.take(12)
+    val suggestions = existing.filter { typed.isEmpty() || (it.contains(typed) && it != typed) }.take(30)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (photoCount > 1) "Taguer $photoCount photos" else "Ajouter un tag") },
+        title = { Text(title ?: if (photoCount > 1) "Taguer $photoCount photos" else "Ajouter un tag") },
         text = {
             Column {
                 OutlinedTextField(
@@ -68,7 +70,7 @@ fun TagDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(typed) }, enabled = typed.isNotEmpty()) { Text("Ajouter") }
+            TextButton(onClick = { onConfirm(typed) }, enabled = typed.isNotEmpty()) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )

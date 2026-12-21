@@ -238,6 +238,13 @@ class AppController(
         if (!delete) settingsStore.update { it.copy(reviewedIds = it.reviewedIds + photo.id) }
     }
 
+    /** Tri en galerie : marque des photos comme triées (gardées). */
+    fun keepAll(photos: Collection<Photo>) {
+        if (photos.isEmpty()) return
+        settingsStore.update { it.copy(reviewedIds = it.reviewedIds + photos.map { p -> p.id }) }
+        _state.update { it.copy(message = Format.count(photos.size, "photo gardée", "photos gardées")) }
+    }
+
     fun undoLastDecision() {
         val last = _sort.value.decisions.lastOrNull() ?: return
         _sort.update { it.copy(decisions = it.decisions.dropLast(1)) }
