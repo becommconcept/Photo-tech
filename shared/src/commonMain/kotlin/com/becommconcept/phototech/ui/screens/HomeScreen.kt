@@ -1,0 +1,139 @@
+package com.becommconcept.phototech.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.becommconcept.phototech.domain.AppController
+import com.becommconcept.phototech.domain.CleanupKind
+import com.becommconcept.phototech.domain.Format
+import com.becommconcept.phototech.domain.Screen
+import com.becommconcept.phototech.domain.Tab
+import com.becommconcept.phototech.model.AccessState
+import com.becommconcept.phototech.ui.InfoCard
+import com.becommconcept.phototech.ui.SectionTitle
+
+@Composable
+fun HomeScreen(controller: AppController, modifier: Modifier) {
+    val state by controller.state.collectAsState()
+    val settings by controller.settingsStore.settings.collectAsState()
+    val access by controller.access.collectAsState()
+
+    val exactBytes = state.exactGroups.sumOf { it.reclaimableBytes }
+    val similarBytes = state.similarGroups.sumOf { it.reclaimableBytes }
+    val screenshots = controller.oldScreenshots(state)
+    val messaging = controller.messagingImages(state)
+    val screenshotsBytes = screenshots.sumOf { it.sizeBytes }
+    val messagingBytes = messaging.sumOf { it.sizeBytes }
+    val reclaimable = exactBytes + similarBytes + screenshotsBytes
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (access == AccessState.PARTIAL) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Accès limité à quelques photos", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Pour trouver tous les doublons, autorisez l'accès à toutes les photos.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = controller.platform::requestPhotoAccess) { Text("Changer l'accès") }
+                }
+            }
+        }
+
+        InfoCard(
+            title = "Espace récupérable",
+            value = Format.bytes(reclaimable),
+            detail = Format.count(state.photos.size, "photo") + " · " + Format.bytes(state.totalBytes) + " au total",
+            highlight = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        when {
+            state.loading -> Progress("Lecture de la galerie…", null)
+            state.analysisProgress != null -> Progress("Recherche des doublons…", state.analysisProgress)
+        }
+
+        SectionTitle("À nettoyer")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCard(
+                CleanupKind.EXACT.title,
+                Format.bytes(exactBytes),
+                Format.count(state.exactGroups.size, "groupe"),
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.EXACT)) },
+            )
+            InfoCard(
+                CleanupKind.SIMILAR.title,
+                Format.bytes(similarBytes),
+                Format.count(state.similarGroups.size, "groupe"),
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.SIMILAR)) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCard(
+                "Captures d'écran",
+                Format.bytes(screenshotsBytes),
+                Format.count(screenshots.size, "capture") + " de plus de ${settings.screenshotAgeDays} j",
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.SCREENSHOTS)) },
+            )
+            InfoCard(
+                "Messageries",
+                Format.bytes(messagingBytes),
+                Format.count(messaging.size, "image"),
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.MESSAGING)) },
+            )
+        }
+
+        Button(
+            onClick = { controller.navigator.selectTab(Tab.SORT) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Lancer un tri rapide") }
+
+        SectionTitle("Bilan")
+        InfoCard(
+            "Espace libéré depuis l'installation",
+            Format.bytes(settings.freedBytes),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { controller.navigator.push(Screen.Trash) }, Modifier.weight(1f)) {
+                Text("Corbeille")
+            }
+            OutlinedButton(onClick = controller::refresh, Modifier.weight(1f)) { Text("Réanalyser") }
+        }
+    }
+}
+
+@Composable
+private fun Progress(label: String, value: Float?) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (value == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+        else LinearProgressIndicator(progress = { value }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+    }
+}

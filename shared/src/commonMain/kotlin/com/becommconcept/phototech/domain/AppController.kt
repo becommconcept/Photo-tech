@@ -1,0 +1,205 @@
+package com.becommconcept.phototech.domain
+
+import com.becommconcept.phototech.model.AccessState
+import com.becommconcept.phototech.model.DuplicateGroup
+import com.becommconcept.phototech.model.Photo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LibraryState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val photos: List<Photo> = emptyList(),
+    /** Progression de l'analyse des doublons, de 0 à 1, ou null quand elle est finie. */
+    val analysisProgress: Float? = null,
+    val exactGroups: List<DuplicateGroup> = emptyList(),
+    val similarGroups: List<DuplicateGroup> = emptyList(),
+    val trashed: List<Photo> = emptyList(),
+    val message: String? = null,
+) {
+    val totalBytes: Long get() = photos.sumOf { it.sizeBytes }
+    val byId: Map<Long, Photo> by lazy { photos.associateBy { it.id } }
+}
+
+/** Décision prise sur une photo pendant le tri rapide. */
+data class SortDecision(val photo: Photo, val delete: Boolean)
+
+data class SortSession(
+    val decisions: List<SortDecision> = emptyList(),
+) {
+    val pendingDelete: List<Photo> get() = decisions.filter { it.delete }.map { it.photo }
+}
+
+/**
+ * État de l'application, partagé par tous les écrans.
+ * Indépendant d'Android : les accès au système passent par [PhotoLibrary], [SettingsStore] et [PlatformActions].
+ */
+class AppController(
+    val library: PhotoLibrary,
+    val settingsStore: SettingsStore,
+    val platform: PlatformActions,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val navigator = Navigator()
+
+    private val _access = MutableStateFlow(AccessState.NONE)
+    val access: StateFlow<AccessState> = _access
+
+    private val _state = MutableStateFlow(LibraryState())
+    val state: StateFlow<LibraryState> = _state
+
+    private val _sort = MutableStateFlow(SortSession())
+    val sort: StateFlow<SortSession> = _sort
+
+    private var loadJob: Job? = null
+
+    fun onAccessChanged(access: AccessState) {
+        val previous = _access.value
+        _access.value = access
+        if (access != AccessState.NONE && (previous != access || !_state.value.loaded)) refresh()
+    }
+
+    fun refresh() {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            _state.update { it.copy(loading = true) }
+            val photos = runCatching { library.loadPhotos() }.getOrElse { emptyList() }
+            _state.update {
+                it.copy(loading = false, loaded = true, photos = photos, analysisProgress = 0f)
+            }
+            analyze(photos)
+        }
+    }
+
+    private suspend fun analyze(photos: List<Photo>) {
+        // 1. Doublons exacts : empreinte du fichier, seulement pour les photos de même taille.
+        val candidates = DuplicateFinder.sameSizeCandidates(photos)
+        val total = (candidates.size + photos.size).coerceAtLeast(1)
+        var done = 0
+        val exactHashes = HashMap<Photo, String>()
+        for (p in candidates) {
+            library.contentHash(p)?.let { exactHashes[p] = it }
+            done++
+            if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
+        }
+        val exact = DuplicateFinder.exactGroups(exactHashes)
+        _state.update { it.copy(exactGroups = exact) }
+
+        // 2. Photos similaires : empreinte visuelle de chaque photo.
+        val visual = HashMap<Photo, Long>()
+        for (p in photos) {
+            library.perceptualHash(p)?.let { visual[p] = it }
+            done++
+            if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
+        }
+        runCatching { library.saveHashCache() }
+        val inExact = exact.flatMap { it.photos }.map { it.id }.toSet()
+        val maxDistance = settingsStore.settings.value.similarity.maxDistance
+        val similar = DuplicateFinder.similarGroups(visual, maxDistance, inExact)
+        _state.update { it.copy(similarGroups = similar, analysisProgress = null) }
+    }
+
+    // ---- Catégories de nettoyage ----
+
+    fun oldScreenshots(state: LibraryState = _state.value): List<Photo> {
+        val limit = platform.nowMillis() - settingsStore.settings.value.screenshotAgeDays * DAY_MS
+        return state.photos.filter { it.isScreenshot && it.dateTakenMillis < limit }
+    }
+
+    fun messagingImages(state: LibraryState = _state.value): List<Photo> =
+        state.photos.filter { it.messagingSource != null }
+
+    // ---- Suppression ----
+
+    fun trash(photos: List<Photo>, onDone: (Boolean) -> Unit = {}) {
+        if (photos.isEmpty()) return
+        scope.launch {
+            val ok = runCatching { library.moveToTrash(photos) }.getOrDefault(false)
+            if (ok) {
+                val ids = photos.map { it.id }.toSet()
+                val freed = photos.sumOf { it.sizeBytes }
+                _state.update { s ->
+                    s.copy(
+                        photos = s.photos.filter { it.id !in ids },
+                        exactGroups = DuplicateFinder.prune(s.exactGroups, ids),
+                        similarGroups = DuplicateFinder.prune(s.similarGroups, ids),
+                        message = Format.count(photos.size, "photo") + " dans la corbeille, " +
+                            Format.bytes(freed) + " libérés",
+                    )
+                }
+                settingsStore.update { it.copy(freedBytes = it.freedBytes + freed) }
+            }
+            onDone(ok)
+        }
+    }
+
+    fun loadTrash() {
+        scope.launch {
+            val trashed = runCatching { library.loadTrashed() }.getOrElse { emptyList() }
+            _state.update { it.copy(trashed = trashed) }
+        }
+    }
+
+    fun restore(photos: List<Photo>) {
+        scope.launch {
+            if (runCatching { library.restore(photos) }.getOrDefault(false)) {
+                val freed = photos.sumOf { it.sizeBytes }
+                settingsStore.update { it.copy(freedBytes = (it.freedBytes - freed).coerceAtLeast(0)) }
+                _state.update { it.copy(message = Format.count(photos.size, "photo restaurée", "photos restaurées")) }
+                loadTrash()
+                refresh()
+            }
+        }
+    }
+
+    fun deleteForever(photos: List<Photo>) {
+        scope.launch {
+            if (runCatching { library.deleteForever(photos) }.getOrDefault(false)) loadTrash()
+        }
+    }
+
+    fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    // ---- Tri rapide ----
+
+    /** Photos restant à trier, les plus récentes d'abord. */
+    fun sortQueue(state: LibraryState, session: SortSession): List<Photo> {
+        val reviewed = settingsStore.settings.value.reviewedIds
+        val decided = session.decisions.map { it.photo.id }.toSet()
+        return state.photos.filter { it.id !in reviewed && it.id !in decided }
+    }
+
+    fun decide(photo: Photo, delete: Boolean) {
+        _sort.update { it.copy(decisions = it.decisions + SortDecision(photo, delete)) }
+        if (!delete) settingsStore.update { it.copy(reviewedIds = it.reviewedIds + photo.id) }
+    }
+
+    fun undoLastDecision() {
+        val last = _sort.value.decisions.lastOrNull() ?: return
+        _sort.update { it.copy(decisions = it.decisions.dropLast(1)) }
+        if (!last.delete) settingsStore.update { it.copy(reviewedIds = it.reviewedIds - last.photo.id) }
+    }
+
+    fun commitSortDeletions() {
+        val toDelete = _sort.value.pendingDelete
+        if (toDelete.isEmpty()) return
+        trash(toDelete) { ok ->
+            if (ok) _sort.update { s -> SortSession(s.decisions.filter { !it.delete }) }
+        }
+    }
+
+    fun resetReviewed() {
+        settingsStore.update { it.copy(reviewedIds = emptySet()) }
+        _sort.value = SortSession()
+    }
+
+    companion object {
+        const val DAY_MS = 24L * 60 * 60 * 1000
+    }
+}

@@ -1,0 +1,198 @@
+package com.becommconcept.phototech.android
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Size
+import com.becommconcept.phototech.domain.DuplicateFinder
+import com.becommconcept.phototech.domain.PhotoLibrary
+import com.becommconcept.phototech.model.Photo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.util.Calendar
+
+/** Accès à la galerie Android par MediaStore. Les suppressions passent par la corbeille du système. */
+class AndroidPhotoLibrary(
+    private val context: Context,
+    private val requester: MediaRequester,
+) : PhotoLibrary {
+
+    private val resolver: ContentResolver get() = context.contentResolver
+    private val collection: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    private val cache = HashCache(File(context.filesDir, "hashes.tsv"))
+
+    override suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = false) }
+
+    override suspend fun loadTrashed(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = true) }
+
+    private fun query(trashed: Boolean): List<Photo> {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.RELATIVE_PATH,
+            MediaStore.Images.Media.MIME_TYPE,
+        )
+        val args = Bundle().apply {
+            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED))
+            putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+            if (trashed) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+        }
+        val result = ArrayList<Photo>()
+        val calendar = Calendar.getInstance()
+        resolver.query(collection, projection, args, null)?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+            val takenCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+            val addedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            val modCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+            val wCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+            val hCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+            val pathCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.RELATIVE_PATH)
+            val mimeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                val taken = c.getLong(takenCol).takeIf { it > 0 } ?: (c.getLong(addedCol) * 1000)
+                calendar.timeInMillis = taken
+                result += Photo(
+                    id = id,
+                    uri = ContentUris.withAppendedId(collection, id).toString(),
+                    name = c.getString(nameCol) ?: "",
+                    sizeBytes = c.getLong(sizeCol),
+                    dateTakenMillis = taken,
+                    dateModifiedSeconds = c.getLong(modCol),
+                    year = calendar.get(Calendar.YEAR),
+                    month = calendar.get(Calendar.MONTH) + 1,
+                    day = calendar.get(Calendar.DAY_OF_MONTH),
+                    width = c.getInt(wCol),
+                    height = c.getInt(hCol),
+                    folder = c.getString(pathCol) ?: "",
+                    mimeType = c.getString(mimeCol) ?: "",
+                )
+            }
+        }
+        return result.sortedByDescending { it.dateTakenMillis }
+    }
+
+    private fun uriOf(photo: Photo): Uri = ContentUris.withAppendedId(collection, photo.id)
+
+    override suspend fun contentHash(photo: Photo): String? = withContext(Dispatchers.IO) {
+        cache.get(photo)?.md5?.let { return@withContext it }
+        val md5 = runCatching {
+            val digest = MessageDigest.getInstance("MD5")
+            resolver.openInputStream(uriOf(photo))?.use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            } ?: return@runCatching null
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+        if (md5 != null) cache.put(photo, md5 = md5)
+        md5
+    }
+
+    override suspend fun perceptualHash(photo: Photo): Long? = withContext(Dispatchers.IO) {
+        cache.get(photo)?.dhash?.let { return@withContext it }
+        val hash = runCatching {
+            val thumb = resolver.loadThumbnail(uriOf(photo), Size(96, 96), null)
+            val small = Bitmap.createScaledBitmap(thumb, 9, 8, true)
+            val gray = IntArray(72)
+            for (y in 0 until 8) for (x in 0 until 9) {
+                val p = small.getPixel(x, y)
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                gray[y * 9 + x] = (r * 299 + g * 587 + b * 114) / 1000
+            }
+            if (small !== thumb) small.recycle()
+            thumb.recycle()
+            DuplicateFinder.dHash(gray)
+        }.getOrNull()
+        if (hash != null) cache.put(photo, dhash = hash)
+        hash
+    }
+
+    override suspend fun saveHashCache() = withContext(Dispatchers.IO) { cache.save() }
+
+    override suspend fun moveToTrash(photos: List<Photo>): Boolean =
+        requester.request(MediaStore.createTrashRequest(resolver, photos.map(::uriOf), true))
+
+    override suspend fun restore(photos: List<Photo>): Boolean =
+        requester.request(MediaStore.createTrashRequest(resolver, photos.map(::uriOf), false))
+
+    override suspend fun deleteForever(photos: List<Photo>): Boolean =
+        requester.request(MediaStore.createDeleteRequest(resolver, photos.map(::uriOf)))
+}
+
+/** Empreintes déjà calculées, invalidées si le fichier a changé (date de modification ou taille). */
+private class HashCache(private val file: File) {
+    data class Entry(val modified: Long, val size: Long, val md5: String?, val dhash: Long?)
+
+    private val entries = HashMap<Long, Entry>()
+    private var loaded = false
+    private var dirty = false
+
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (!file.exists()) return
+        runCatching {
+            file.forEachLine { line ->
+                val f = line.split('\t')
+                if (f.size == 5) {
+                    entries[f[0].toLong()] = Entry(
+                        f[1].toLong(), f[2].toLong(),
+                        f[3].ifEmpty { null }, f[4].ifEmpty { null }?.toLong(),
+                    )
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun get(photo: Photo): Entry? {
+        ensureLoaded()
+        val e = entries[photo.id] ?: return null
+        return e.takeIf { it.modified == photo.dateModifiedSeconds && it.size == photo.sizeBytes }
+    }
+
+    @Synchronized
+    fun put(photo: Photo, md5: String? = null, dhash: Long? = null) {
+        ensureLoaded()
+        val old = get(photo)
+        entries[photo.id] = Entry(
+            photo.dateModifiedSeconds, photo.sizeBytes,
+            md5 ?: old?.md5, dhash ?: old?.dhash,
+        )
+        dirty = true
+    }
+
+    @Synchronized
+    fun save() {
+        if (!dirty) return
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.bufferedWriter().use { w ->
+            entries.forEach { (id, e) ->
+                w.write("$id\t${e.modified}\t${e.size}\t${e.md5 ?: ""}\t${e.dhash ?: ""}\n")
+            }
+        }
+        tmp.renameTo(file)
+        dirty = false
+    }
+}

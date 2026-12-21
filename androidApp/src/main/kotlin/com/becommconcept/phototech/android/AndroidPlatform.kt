@@ -1,0 +1,53 @@
+package com.becommconcept.phototech.android
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.Settings
+import com.becommconcept.phototech.domain.PlatformActions
+import com.becommconcept.phototech.model.AppSettings
+
+class AndroidPlatform(private val context: Context) : PlatformActions {
+    /** Branché par MainActivity : lance la demande de permission d'accès aux photos. */
+    var photoAccessRequester: (() -> Unit)? = null
+    /** Branché par MainActivity : demande la permission de notification (Android 13 et plus). */
+    var notificationRequester: (() -> Unit)? = null
+
+    override val appVersion: String = BuildConfig.VERSION_NAME
+
+    override val supportsManageMedia: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    override fun nowMillis(): Long = System.currentTimeMillis()
+
+    override fun requestPhotoAccess() {
+        photoAccessRequester?.invoke()
+    }
+
+    override fun openAppSettings() {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    override fun openManageMediaSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { openAppSettings() }
+        }
+    }
+
+    override fun canManageMedia(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && MediaStore.canManageMedia(context)
+
+    override fun applyReminders(settings: AppSettings) {
+        Reminders.schedule(context, settings.reminder)
+        if (settings.reminder.days > 0) notificationRequester?.invoke()
+    }
+}

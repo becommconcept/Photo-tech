@@ -1,0 +1,29 @@
+# Photo-tech
+
+Application Android de tri de photos : doublons, photos similaires, captures d'écran,
+images de messageries, tri rapide par balayage, chronologie par année et mois, corbeille,
+rappels de rangement. Toute l'analyse se fait sur le téléphone.
+
+## Installer l'application
+
+Chaque push construit une APK dans GitHub Actions (onglet **Actions** › dernier build › **Artifacts**).
+Sur la branche `main`, l'APK est aussi publiée dans les **Releases** du dépôt.
+
+Toutes les APK sont signées avec la même clé (`androidApp/keystore/phototech-debug.jks`) :
+une nouvelle version s'installe par-dessus l'ancienne sans perdre les réglages.
+Cette clé est publique ; il faudra une vraie clé secrète avant une publication sur le Play Store.
+
+## Organisation du code
+
+| Dossier | Contenu |
+| --- | --- |
+| `shared/src/commonMain` | Écrans (Compose Multiplatform), logique de tri, détection des doublons. Réutilisable pour Windows, iPhone et Mac. |
+| `androidApp` | Partie propre à Android : lecture de la galerie (MediaStore), corbeille système, permissions, rappels (WorkManager). |
+
+## Construire en local
+
+JDK 21 et SDK Android requis :
+
+```
+./gradlew :androidApp:assembleDebug
+```

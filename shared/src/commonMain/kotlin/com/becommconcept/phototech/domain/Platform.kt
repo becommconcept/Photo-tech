@@ -1,0 +1,45 @@
+package com.becommconcept.phototech.domain
+
+import com.becommconcept.phototech.model.AppSettings
+import com.becommconcept.phototech.model.Photo
+import kotlinx.coroutines.flow.StateFlow
+
+/** Accès à la galerie, propre à chaque système (MediaStore sur Android, PhotoKit sur iPhone…). */
+interface PhotoLibrary {
+    suspend fun loadPhotos(): List<Photo>
+
+    /** Photos dans la corbeille du système (vide si le système n'en a pas). */
+    suspend fun loadTrashed(): List<Photo>
+
+    /** Empreinte exacte du fichier (MD5), ou null si illisible. */
+    suspend fun contentHash(photo: Photo): String?
+
+    /** Empreinte visuelle sur 64 bits (dHash), ou null si illisible. */
+    suspend fun perceptualHash(photo: Photo): Long?
+
+    /** Enregistre les empreintes calculées pour ne pas les recalculer au prochain lancement. */
+    suspend fun saveHashCache()
+
+    /** Place les photos dans la corbeille du système. Renvoie true si l'utilisateur a confirmé. */
+    suspend fun moveToTrash(photos: List<Photo>): Boolean
+    suspend fun restore(photos: List<Photo>): Boolean
+    suspend fun deleteForever(photos: List<Photo>): Boolean
+}
+
+interface SettingsStore {
+    val settings: StateFlow<AppSettings>
+    fun update(transform: (AppSettings) -> AppSettings)
+}
+
+/** Actions qui passent par le système : permissions, réglages, rappels. */
+interface PlatformActions {
+    val appVersion: String
+    val supportsManageMedia: Boolean
+    fun nowMillis(): Long
+    fun requestPhotoAccess()
+    fun openAppSettings()
+    fun openManageMediaSettings()
+    fun canManageMedia(): Boolean
+    /** Programme (ou annule) les rappels ; demande la permission de notification si besoin. */
+    fun applyReminders(settings: AppSettings)
+}
