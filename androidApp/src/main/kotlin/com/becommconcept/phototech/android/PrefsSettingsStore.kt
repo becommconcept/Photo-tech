@@ -29,6 +29,11 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             similarity = enumOr(prefs.getString("similarity", null), d.similarity),
             freedBytes = prefs.getLong("freed", d.freedBytes),
             reviewedIds = reviewed,
+            dismissedSuggestions = prefs.getStringSet("dismissed", emptySet()).orEmpty().toSet(),
+            snoozedSimilar = prefs.getStringSet("snoozed", emptySet()).orEmpty().mapNotNull { e ->
+                val (id, until) = e.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+                (id.toLongOrNull() ?: return@mapNotNull null) to (until.toLongOrNull() ?: return@mapNotNull null)
+            }.toMap(),
         )
     }
 
@@ -43,6 +48,8 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             .putInt("screenshotAge", s.screenshotAgeDays)
             .putString("similarity", s.similarity.name)
             .putLong("freed", s.freedBytes)
+            .putStringSet("dismissed", s.dismissedSuggestions)
+            .putStringSet("snoozed", s.snoozedSimilar.map { (id, until) -> "$id:$until" }.toSet())
             .apply()
         if (s.reviewedIds != before.reviewedIds) {
             runCatching { reviewedFile.writeText(s.reviewedIds.joinToString("\n")) }

@@ -11,6 +11,7 @@ enum class CleanupKind(val title: String) {
     SIMILAR("Photos similaires"),
     SCREENSHOTS("Captures d'écran"),
     MESSAGING("Images de messageries"),
+    HEAVY_VIDEOS("Vidéos lourdes"),
 }
 
 sealed interface Screen {
@@ -20,6 +21,12 @@ sealed interface Screen {
     data class Cleanup(val kind: CleanupKind) : Screen
     data class Month(val year: Int, val month: Int) : Screen
     data class Folder(val folder: String) : Screen
+    data object Tags : Screen
+    data object Suggestions : Screen
+    data object People : Screen
+    data class PersonPhotos(val key: String) : Screen
+    data class TagPhotos(val tag: String) : Screen
+    data class Album(val name: String) : Screen
     data class Viewer(val photoIds: List<Long>, val startIndex: Int) : Screen
 }
 

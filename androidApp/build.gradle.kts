@@ -22,6 +22,8 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        // Téléphones uniquement (ARM) : divise par deux la taille de l'APK (bibliothèques ML Kit).
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -42,7 +44,10 @@ android {
             signingConfig = signingConfigs.getByName("fixed")
         }
         release {
-            isMinifyEnabled = false
+            // R8 : retire le code inutilisé (APK environ 5 fois plus légère).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("fixed")
         }
     }
@@ -50,6 +55,16 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Le modèle de visages est lu directement depuis l'APK (mappé en mémoire).
+        noCompress += "tflite"
+    }
+
+    packaging {
+        // Bibliothèques natives compressées dans l'APK : téléchargement plus léger.
+        jniLibs.useLegacyPackaging = true
     }
 
     buildFeatures {
@@ -63,5 +78,12 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.work)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.mlkit.text)
+    implementation(libs.mlkit.labels)
+    implementation(libs.osmdroid)
+    implementation(libs.mlkit.faces)
+    implementation(libs.litert)
+    implementation(libs.coil.video)
+    implementation(libs.coil.core)
     implementation(libs.kotlinx.coroutines.android)
 }

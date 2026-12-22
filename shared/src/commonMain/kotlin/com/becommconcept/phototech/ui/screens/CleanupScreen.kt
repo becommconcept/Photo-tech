@@ -43,9 +43,11 @@ import com.becommconcept.phototech.ui.PhotoThumb
 @Composable
 fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifier) {
     val state by controller.state.collectAsState()
+    val settings by controller.settingsStore.settings.collectAsState()
     when (kind) {
         CleanupKind.EXACT, CleanupKind.SIMILAR -> {
-            val groups = if (kind == CleanupKind.EXACT) state.exactGroups else state.similarGroups
+            val groups = if (kind == CleanupKind.EXACT) state.exactGroups
+            else remember(state.similarGroups, settings.snoozedSimilar) { controller.visibleSimilarGroups(state) }
             GroupsCleanup(controller, kind, groups, state.analysisProgress != null, modifier)
         }
         CleanupKind.SCREENSHOTS -> GridCleanup(
@@ -63,6 +65,15 @@ fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifi
             emptyTitle = "Aucune image de messagerie",
             emptyBody = "Les images reçues par WhatsApp, Telegram, Messenger ou Signal apparaîtront ici.",
             modifier = modifier,
+        )
+        CleanupKind.HEAVY_VIDEOS -> GridCleanup(
+            controller,
+            photos = controller.heavyVideos(state),
+            preselectAll = false,
+            emptyTitle = "Aucune vidéo lourde",
+            emptyBody = "Les vidéos de plus de 50 Mo apparaîtront ici, les plus lourdes d'abord.",
+            modifier = modifier,
+            showSize = true,
         )
     }
 }
@@ -109,6 +120,14 @@ private fun GroupsCleanup(
                                 Format.date(group.keep.day, group.keep.month, group.keep.year),
                             style = MaterialTheme.typography.labelLarge,
                         )
+                        if (kind == CleanupKind.SIMILAR) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { controller.snoozeSimilar(group) }) { Text("Masquer 1 an") }
+                                TextButton(onClick = { controller.snoozeSimilar(group, days = null) }) {
+                                    Text("Masquer pour toujours")
+                                }
+                            }
+                        }
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(top = 8.dp),
@@ -140,6 +159,7 @@ private fun GridCleanup(
     emptyTitle: String,
     emptyBody: String,
     modifier: Modifier,
+    showSize: Boolean = false,
 ) {
     var selected by remember(photos) { mutableStateOf(if (preselectAll) photos.map { it.id }.toSet() else emptySet()) }
     if (photos.isEmpty()) {
@@ -152,7 +172,7 @@ private fun GridCleanup(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                Format.count(photos.size, "image") + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
+                Format.count(photos.size, if (showSize) "vidéo" else "image") + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -164,6 +184,7 @@ private fun GridCleanup(
             photos,
             modifier = Modifier.weight(1f),
             selected = selected,
+            badge = if (showSize) { p -> Format.bytes(p.sizeBytes) } else null,
             onClick = { _, p -> selected = if (p.id in selected) selected - p.id else selected + p.id },
             onLongClick = { p -> openViewer(controller, photos, p) },
         )

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.model.Photo
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -69,6 +71,22 @@ fun PhotoThumb(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+        if (photo.isVideo) {
+            Row(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Vidéo", tint = Color.White, modifier = Modifier.size(14.dp))
+                if (photo.durationMs > 0) {
+                    Text(Format.duration(photo.durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            }
+        }
         if (selected) {
             Box(
                 Modifier
@@ -103,6 +121,11 @@ fun PhotoGrid(
     photos: List<Photo>,
     modifier: Modifier = Modifier,
     selected: Set<Long> = emptySet(),
+    badge: ((Photo) -> String?)? = null,
+    /** Modificateur propre à chaque vignette (glisser-déposer par exemple). */
+    itemModifier: (@Composable (Photo) -> Modifier)? = null,
+    /** Appui long ; null pour une vignette donnée laisse l'appui long à [itemModifier]. */
+    longClickFor: ((Photo) -> (() -> Unit)?)? = null,
     onClick: (index: Int, Photo) -> Unit,
     onLongClick: ((Photo) -> Unit)? = null,
 ) {
@@ -117,9 +140,11 @@ fun PhotoGrid(
             val p = photos[i]
             PhotoThumb(
                 p,
+                modifier = itemModifier?.invoke(p) ?: Modifier,
                 selected = p.id in selected,
+                badge = badge?.invoke(p),
                 onClick = { onClick(i, p) },
-                onLongClick = onLongClick?.let { { it(p) } },
+                onLongClick = if (longClickFor != null) longClickFor(p) else onLongClick?.let { { it(p) } },
             )
         }
     }

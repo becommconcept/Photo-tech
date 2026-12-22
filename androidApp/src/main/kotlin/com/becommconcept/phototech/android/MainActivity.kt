@@ -12,7 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import com.becommconcept.phototech.domain.Tab
 import com.becommconcept.phototech.model.AccessState
+import com.becommconcept.phototech.ui.LocalPhotoMap
 import com.becommconcept.phototech.ui.PhotoTechApp
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
 
@@ -29,6 +31,18 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private var fileCallback: ((android.net.Uri?) -> Unit)? = null
+    private val createFileLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            fileCallback?.invoke(uri)
+            fileCallback = null
+        }
+    private val openFileLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            fileCallback?.invoke(uri)
+            fileCallback = null
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -36,6 +50,8 @@ class MainActivity : ComponentActivity() {
         app.mediaRequester.attach(this)
         app.platform.photoAccessRequester = ::requestPhotoAccess
         app.platform.notificationRequester = ::requestNotifications
+        app.platform.exportRequester = { name, cb -> fileCallback = cb; createFileLauncher.launch(name) }
+        app.platform.importRequester = { cb -> fileCallback = cb; openFileLauncher.launch(arrayOf("text/plain", "*/*")) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -53,7 +69,11 @@ class MainActivity : ComponentActivity() {
             handleIntent(intent)
         }
 
-        setContent { PhotoTechApp(app.controller) }
+        setContent {
+            CompositionLocalProvider(LocalPhotoMap provides { photos, onOpen -> OsmPhotoMap(photos, onOpen) }) {
+                PhotoTechApp(app.controller)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -71,6 +91,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshAccess()
         Reminders.markOpened(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Analyse pas finie : elle continuera appli fermée.
+        if (app.controller.analysisRunning) AnalysisWorker.scheduleSoon(this)
     }
 
     override fun onDestroy() {
@@ -92,6 +118,14 @@ class MainActivity : ComponentActivity() {
                 granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> AccessState.PARTIAL
             else -> AccessState.NONE
         }
+        // Mise à jour : l'accès aux photos était déjà donné, on demande une fois l'accès aux vidéos.
+        val prefs = getSharedPreferences("permissions", MODE_PRIVATE)
+        if (access == AccessState.FULL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !granted(Manifest.permission.READ_MEDIA_VIDEO) && !prefs.getBoolean("askedVideos", false)
+        ) {
+            prefs.edit().putBoolean("askedVideos", true).apply()
+            photoPermissionLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_VIDEO))
+        }
         app.controller.onAccessChanged(access)
     }
 
@@ -107,14 +141,18 @@ class MainActivity : ComponentActivity() {
             app.platform.openAppSettings()
             return
         }
-        prefs.edit().putBoolean("askedPhotos", true).apply()
+        prefs.edit().putBoolean("askedPhotos", true).putBoolean("askedVideos", true).apply()
         val permissions = buildList {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
                     add(Manifest.permission.READ_MEDIA_IMAGES)
+                    add(Manifest.permission.READ_MEDIA_VIDEO)
                     add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
                 }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> add(Manifest.permission.READ_MEDIA_IMAGES)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                    add(Manifest.permission.READ_MEDIA_IMAGES)
+                    add(Manifest.permission.READ_MEDIA_VIDEO)
+                }
                 else -> add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
             // Sans cette permission, Android efface les coordonnées GPS à la lecture des photos.

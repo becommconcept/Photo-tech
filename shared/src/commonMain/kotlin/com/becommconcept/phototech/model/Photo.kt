@@ -19,7 +19,11 @@ data class Photo(
     /** Dossier relatif, par exemple « DCIM/Camera/ » ou « Pictures/Screenshots/ ». */
     val folder: String,
     val mimeType: String,
+    /** Durée en millisecondes pour une vidéo, 0 pour une photo. */
+    val durationMs: Long = 0,
 ) {
+    val isVideo: Boolean get() = mimeType.startsWith("video/")
+
     val pixels: Long get() = width.toLong() * height.toLong()
 
     val folderName: String

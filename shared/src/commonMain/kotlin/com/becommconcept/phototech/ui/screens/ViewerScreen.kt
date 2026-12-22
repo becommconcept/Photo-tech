@@ -36,8 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.FilledIconButton
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
+import com.becommconcept.phototech.ui.AlbumPickerDialog
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.ShareSheet
 import com.becommconcept.phototech.ui.TagDialog
@@ -55,17 +59,29 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
     var confirm by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var filing by remember { mutableStateOf(false) }
     val tags by controller.tagStore.tags.collectAsState()
     val current = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { photos[it].id }) { page ->
-            AsyncImage(
-                model = photos[page].uri,
-                contentDescription = photos[page].name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val item = photos[page]
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (item.isVideo) {
+                    FilledIconButton(
+                        onClick = { controller.platform.openMedia(item) },
+                        modifier = Modifier.size(72.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Lire la vidéo", modifier = Modifier.size(40.dp))
+                    }
+                }
+            }
         }
         Row(
             Modifier.fillMaxWidth().safeDrawingPadding().background(Color.Black.copy(alpha = 0.4f)),
@@ -77,11 +93,13 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
             Column(Modifier.weight(1f)) {
                 Text(Format.date(current.day, current.month, current.year), color = Color.White)
                 Text(
-                    "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
+                    (if (current.isVideo && current.durationMs > 0) Format.duration(current.durationMs) + " · " else "") +
+                        "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
                     color = Color.White.copy(alpha = 0.75f),
                 )
             }
             TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
+            TextButton(onClick = { filing = true }) { Text("Album", color = Color.White) }
             IconButton(onClick = { sharing = true }) {
                 Icon(Icons.Filled.Share, contentDescription = "Partager", tint = Color.White)
             }
@@ -109,6 +127,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
             }
         }
     }
+    if (filing) AlbumPickerDialog(controller, listOf(current), onDismiss = { filing = false })
     if (sharing) ShareSheet(controller, listOf(current), onDismiss = { sharing = false })
     if (tagging) {
         TagDialog(

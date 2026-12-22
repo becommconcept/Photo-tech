@@ -5,14 +5,37 @@ import com.becommconcept.phototech.model.Photo
 
 object DuplicateFinder {
 
-    /** Photo conseillée : la plus grande définition, puis le fichier le plus lourd, puis la plus ancienne. */
-    fun bestOf(photos: List<Photo>): Photo =
-        photos.sortedWith(
-            compareByDescending<Photo> { it.pixels }
+    /**
+     * Photo conseillée : le moins de visages aux yeux fermés, puis la plus nette,
+     * puis la plus grande définition, le fichier le plus lourd et enfin la plus ancienne.
+     * [closedEyes] et [sharpness] renvoient null quand l'information n'est pas encore connue.
+     */
+    fun bestOf(
+        photos: List<Photo>,
+        closedEyes: (Photo) -> Int? = { null },
+        sharpness: (Photo) -> Double? = { null },
+    ): Photo {
+        // Netteté comparée seulement si elle est connue pour tout le groupe, et à 15 % près
+        // pour ne pas préférer une photo plus petite pour une différence infime.
+        val sharp = photos.map(sharpness)
+        val useSharp = sharp.all { it != null }
+        val maxSharp = if (useSharp) sharp.maxOf { it!! } else 0.0
+        return photos.sortedWith(
+            compareBy<Photo> { closedEyes(it) ?: 0 }
+                .thenByDescending { if (useSharp && maxSharp > 0) (sharpness(it)!! / maxSharp >= 0.85) else true }
+                .thenByDescending { it.pixels }
                 .thenByDescending { it.sizeBytes }
                 .thenBy { it.dateTakenMillis }
                 .thenBy { it.id },
         ).first()
+    }
+
+    /** Recalcule la photo conseillée de chaque groupe (après l'analyse des visages par exemple). */
+    fun rekey(
+        groups: List<DuplicateGroup>,
+        closedEyes: (Photo) -> Int?,
+        sharpness: (Photo) -> Double? = { null },
+    ): List<DuplicateGroup> = groups.map { it.copy(keep = bestOf(it.photos, closedEyes, sharpness)) }
 
     /** Candidats aux doublons exacts : seuls les fichiers de même taille peuvent être identiques. */
     fun sameSizeCandidates(photos: List<Photo>): List<Photo> =

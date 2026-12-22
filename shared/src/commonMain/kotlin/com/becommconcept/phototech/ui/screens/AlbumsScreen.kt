@@ -1,6 +1,11 @@
 package com.becommconcept.phototech.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +25,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,13 +42,19 @@ import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.domain.Screen
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.ui.AlbumPickerDialog
+import com.becommconcept.phototech.ui.ConfirmDialog
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.LocalPhotoMap
+import com.becommconcept.phototech.ui.MapPhoto
+import com.becommconcept.phototech.ui.NameDialog
+import com.becommconcept.phototech.ui.AlbumRuleDialog
 import com.becommconcept.phototech.ui.PhotoGrid
 import com.becommconcept.phototech.ui.PhotoThumb
 import com.becommconcept.phototech.ui.ShareSheet
 import com.becommconcept.phototech.ui.TagDialog
 
-private val VIEWS = listOf("Chronologie", "Dossiers", "Carte")
+private val VIEWS = listOf("Albums", "Chronologie", "Dossiers", "Carte")
 
 @Composable
 fun AlbumsScreen(controller: AppController, modifier: Modifier) {
@@ -55,16 +67,194 @@ fun AlbumsScreen(controller: AppController, modifier: Modifier) {
                     selected = view == i,
                     onClick = { view = i },
                     shape = SegmentedButtonDefaults.itemShape(i, VIEWS.size),
-                ) { Text(label) }
+                    icon = {},
+                    label = { Text(label, maxLines = 1) },
+                )
             }
         }
         when (view) {
-            0 -> Timeline(controller, state.photos)
-            1 -> Folders(controller, state.photos)
-            else -> EmptyState(
-                "Carte des photos",
-                "La carte arrive dans la prochaine version, avec les dossiers personnalisés et les tags.",
+            0 -> PersonalAlbums(controller, state.photos)
+            1 -> Timeline(controller, state.photos)
+            2 -> Folders(controller, state.photos)
+            else -> PhotoMapView(controller)
+        }
+    }
+}
+
+@Composable
+private fun PersonalAlbums(controller: AppController, photos: List<Photo>) {
+    val albums by controller.albumStore.albums.collectAsState()
+    var creating by remember { mutableStateOf(false) }
+    val byId = remember(photos) { photos.associateBy { it.id } }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            OutlinedButton(
+                onClick = { creating = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text("+ Nouvel album") }
+        }
+        if (albums.isEmpty()) {
+            item {
+                Text(
+                    "Aucun album. Créez-en un, ou sélectionnez des photos (appui long) puis touchez « Album ». " +
+                        "Une photo peut être rangée dans plusieurs albums ; les fichiers ne bougent pas.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+        items(albums.keys.sorted(), key = { "a$it" }) { name ->
+            val list = albums[name].orEmpty().mapNotNull { byId[it] }
+            AlbumRow(
+                cover = list.firstOrNull(),
+                title = name,
+                subtitle = Format.count(list.size, "photo"),
+                onClick = { controller.navigator.push(Screen.Album(name)) },
             )
+        }
+    }
+    if (creating) {
+        NameDialog(
+            title = "Nouvel album",
+            confirmLabel = "Créer",
+            onDismiss = { creating = false },
+            onConfirm = { raw ->
+                creating = false
+                controller.createAlbum(raw)?.let { controller.navigator.push(Screen.Album(it)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AlbumRow(cover: Photo?, title: String, subtitle: String, onClick: () -> Unit) {
+    if (cover != null) {
+        ListRow(cover, title, subtitle, onClick)
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(64.dp).aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant))
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
+    val state by controller.state.collectAsState()
+    val albums by controller.albumStore.albums.collectAsState()
+    val ids = albums[name]
+    val rules by controller.albumStore.rules.collectAsState()
+    val tags by controller.tagStore.tags.collectAsState()
+    val rule = rules[name].orEmpty()
+    var editingRule by remember { mutableStateOf(false) }
+    var sharingAlbum by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val photos = remember(state.photos, ids) {
+        val byId = state.byId
+        ids.orEmpty().mapNotNull { byId[it] }
+    }
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                Format.count(photos.size, "photo"),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+            )
+            if (photos.isNotEmpty()) {
+                IconButton(onClick = { sharingAlbum = true }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Partager l'album")
+                }
+            }
+            TextButton(onClick = { editingRule = true }) { Text("Règle") }
+            TextButton(onClick = { renaming = true }) { Text("Renommer") }
+            TextButton(onClick = { deleting = true }) { Text("Supprimer") }
+        }
+        if (rule.isNotEmpty()) {
+            Text(
+                "Rangement automatique des photos taguées : " + rule.sorted().joinToString(", "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
+        SelectableGrid(controller, photos, Modifier.weight(1f), albumName = name)
+    }
+    if (sharingAlbum) {
+        ShareSheet(controller, photos, onDismiss = { sharingAlbum = false }, albumName = name)
+    }
+    if (editingRule) {
+        AlbumRuleDialog(
+            album = name,
+            allTags = remember(tags, state.photos) { controller.allTags(tags, state.photos) },
+            initial = rule,
+            onDismiss = { editingRule = false },
+            onConfirm = {
+                editingRule = false
+                controller.setAlbumRule(name, it)
+            },
+        )
+    }
+    if (renaming) {
+        NameDialog(
+            title = "Renommer l'album",
+            initial = name,
+            hint = "Si un album porte déjà ce nom, les deux sont fusionnés.",
+            onDismiss = { renaming = false },
+            onConfirm = { raw ->
+                renaming = false
+                controller.renameAlbum(name, raw)
+                controller.navigator.back()
+                controller.navigator.push(Screen.Album(raw.trim()))
+            },
+        )
+    }
+    if (deleting) {
+        ConfirmDialog(
+            title = "Supprimer l'album « $name » ?",
+            body = "L'album disparaît, mais ses photos restent sur le téléphone.",
+            confirmLabel = "Supprimer",
+            onDismiss = { deleting = false },
+            onConfirm = {
+                controller.deleteAlbum(name)
+                controller.navigator.back()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PhotoMapView(controller: AppController) {
+    val state by controller.state.collectAsState()
+    val map = LocalPhotoMap.current
+    val points = remember(state.photos, state.insights) {
+        state.photos.mapNotNull { p -> state.insights[p.id]?.location?.let { MapPhoto(p, it) } }
+    }
+    when {
+        map == null -> EmptyState("Carte indisponible", "La carte n'est pas encore disponible sur cet appareil.")
+        points.isEmpty() -> EmptyState(
+            if (state.insightProgress != null) "Analyse en cours…" else "Aucune photo localisée",
+            "Les photos dont la position GPS est connue apparaîtront ici.",
+        )
+        else -> Column(Modifier.fillMaxSize()) {
+            Text(
+                Format.count(points.size, "photo localisée", "photos localisées") +
+                    ". Touchez un cercle pour voir ses photos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            map(points) { group ->
+                controller.navigator.push(Screen.Viewer(group.map { it.id }, 0))
+            }
         }
     }
 }
@@ -157,61 +347,4 @@ fun FolderScreen(controller: AppController, folder: String, modifier: Modifier) 
     val state by controller.state.collectAsState()
     val photos = remember(state.photos, folder) { state.photos.filter { it.folder == folder } }
     SelectableGrid(controller, photos, modifier)
-}
-
-/** Grille : un appui ouvre la photo ; un appui long démarre la sélection pour supprimer. */
-@Composable
-fun SelectableGrid(controller: AppController, photos: List<Photo>, modifier: Modifier) {
-    var selected by remember(photos) { mutableStateOf(emptySet<Long>()) }
-    var tagging by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf(false) }
-    if (photos.isEmpty()) {
-        EmptyState("Aucune photo", "Rien à afficher ici.", modifier)
-        return
-    }
-    Column(modifier.fillMaxSize()) {
-        PhotoGrid(
-            photos,
-            modifier = Modifier.weight(1f),
-            selected = selected,
-            onClick = { i, p ->
-                if (selected.isNotEmpty()) {
-                    selected = if (p.id in selected) selected - p.id else selected + p.id
-                } else {
-                    controller.navigator.push(Screen.Viewer(photos.map { it.id }, i))
-                }
-            },
-            onLongClick = { p -> selected = if (p.id in selected) selected - p.id else selected + p.id },
-        )
-        if (selected.isNotEmpty()) {
-            DeleteBar(
-                controller,
-                photos.filter { it.id in selected },
-                onDone = { selected = emptySet() },
-                extra = {
-                    IconButton(onClick = { sharing = true }) {
-                        Icon(Icons.Filled.Share, contentDescription = "Partager")
-                    }
-                    OutlinedButton(onClick = { tagging = true }) { Text("Tag") }
-                },
-            )
-        }
-    }
-    if (sharing) {
-        ShareSheet(controller, photos.filter { it.id in selected }, onDismiss = { sharing = false })
-    }
-    if (tagging) {
-        val tags by controller.tagStore.tags.collectAsState()
-        val state by controller.state.collectAsState()
-        TagDialog(
-            photoCount = selected.size,
-            existing = controller.allTags(tags, state.photos).map { it.first },
-            onDismiss = { tagging = false },
-            onConfirm = { tag ->
-                controller.addTag(photos.filter { it.id in selected }, tag)
-                tagging = false
-                selected = emptySet()
-            },
-        )
-    }
 }

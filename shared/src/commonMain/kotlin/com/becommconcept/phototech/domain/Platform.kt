@@ -2,6 +2,7 @@ package com.becommconcept.phototech.domain
 
 import com.becommconcept.phototech.model.AppSettings
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.model.PhotoInsight
 import kotlinx.coroutines.flow.StateFlow
 
 /** Accès à la galerie, propre à chaque système (MediaStore sur Android, PhotoKit sur iPhone…). */
@@ -16,6 +17,12 @@ interface PhotoLibrary {
 
     /** Empreinte visuelle sur 64 bits (dHash), ou null si illisible. */
     suspend fun perceptualHash(photo: Photo): Long?
+
+    /**
+     * Analyse du contenu d'une photo : position GPS, nom du lieu, objets reconnus, texte lu.
+     * Les résultats sont mis en cache ; renvoie null si la photo est illisible.
+     */
+    suspend fun insight(photo: Photo): PhotoInsight?
 
     /** Enregistre les empreintes calculées pour ne pas les recalculer au prochain lancement. */
     suspend fun saveHashCache()
@@ -32,12 +39,40 @@ interface TagStore {
     val tags: StateFlow<Map<Long, Set<String>>>
     fun add(photoIds: Collection<Long>, tag: String)
     fun remove(photoIds: Collection<Long>, tag: String)
+    /** Renomme un tag partout ; si le nouveau nom existe déjà, les deux tags sont fusionnés. */
+    fun rename(old: String, new: String)
+    fun delete(tag: String)
+}
+
+/** Noms donnés aux personnes : clé de visage → nom (vide = visage masqué). */
+interface PersonStore {
+    val names: StateFlow<Map<String, String>>
+    fun assign(faceKeys: Collection<String>, name: String)
+    fun clear(faceKeys: Collection<String>)
+}
+
+/** Albums personnels, propres à l'application : les fichiers ne sont jamais déplacés. */
+interface AlbumStore {
+    /** Nom de l'album → photos, dans l'ordre d'ajout. */
+    val albums: StateFlow<Map<String, List<Long>>>
+    fun create(name: String)
+    fun rename(old: String, new: String)
+    fun delete(name: String)
+    fun add(name: String, photoIds: Collection<Long>)
+    fun remove(name: String, photoIds: Collection<Long>)
+
+    /** Règles automatiques : nom de l'album → tags dont les photos y sont rangées d'office. */
+    val rules: StateFlow<Map<String, Set<String>>>
+    fun setRule(name: String, tags: Set<String>)
 }
 
 interface SettingsStore {
     val settings: StateFlow<AppSettings>
     fun update(transform: (AppSettings) -> AppSettings)
 }
+
+/** Application vers laquelle partager directement. [key] est propre au système. */
+class ShareTarget(val key: String, val label: String, val icon: androidx.compose.ui.graphics.ImageBitmap?)
 
 /** Actions qui passent par le système : permissions, réglages, rappels. */
 interface PlatformActions {
@@ -56,5 +91,20 @@ interface PlatformActions {
      * [removeLocation] : retire la position GPS et les autres métadonnées.
      * [reduced] : envoie une version allégée (2048 px de côté au plus).
      */
-    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean)
+    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String? = null)
+
+    /**
+     * Raccourcis de partage : les applications les plus utilisées depuis Photo-tech
+     * (ou, au début, les plus courantes parmi celles installées). [preferDrive] place Drive en tête.
+     */
+    fun shareTargets(preferDrive: Boolean): List<ShareTarget>
+
+    /** Enregistre un fichier texte là où l'utilisateur le choisit. [onDone] reçoit true si c'est fait. */
+    fun exportText(suggestedName: String, content: String, onDone: (Boolean) -> Unit)
+
+    /** Laisse l'utilisateur choisir un fichier texte et renvoie son contenu (null si annulé ou illisible). */
+    fun importText(onResult: (String?) -> Unit)
+
+    /** Ouvre la photo ou la vidéo dans l'application du système (lecteur vidéo par exemple). */
+    fun openMedia(photo: Photo)
 }

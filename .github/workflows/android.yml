@@ -30,14 +30,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Construire l'APK
-        run: ./gradlew --no-configuration-cache :androidApp:assembleDebug
+        run: ./gradlew --no-configuration-cache :androidApp:assembleRelease
 
       - name: Renommer l'APK
         run: |
           mkdir -p dist
           VERSION="0.1.$(git rev-list --count HEAD)"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk "dist/Photo-tech-$VERSION.apk"
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/Photo-tech-$VERSION.apk"
 
       - name: Joindre l'APK au build
         uses: actions/upload-artifact@v4

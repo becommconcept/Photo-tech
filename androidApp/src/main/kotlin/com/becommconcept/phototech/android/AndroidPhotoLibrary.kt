@@ -11,6 +11,7 @@ import android.util.Size
 import com.becommconcept.phototech.domain.DuplicateFinder
 import com.becommconcept.phototech.domain.PhotoLibrary
 import com.becommconcept.phototech.model.Photo
+import com.becommconcept.phototech.model.PhotoInsight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,8 +25,12 @@ class AndroidPhotoLibrary(
 ) : PhotoLibrary {
 
     private val resolver: ContentResolver get() = context.contentResolver
-    private val collection: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    private val images: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    private val videos: Uri = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    /** Photos et vidéos partagent les mêmes identifiants dans la table « files ». */
+    private val files: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
     private val cache = HashCache(File(context.filesDir, "hashes.tsv"))
+    private val analyzer = InsightAnalyzer(context)
 
     override suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = false) }
 
@@ -33,42 +38,53 @@ class AndroidPhotoLibrary(
 
     private fun query(trashed: Boolean): List<Photo> {
         val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.SIZE,
-            MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.DATE_MODIFIED,
-            MediaStore.Images.Media.WIDTH,
-            MediaStore.Images.Media.HEIGHT,
-            MediaStore.Images.Media.RELATIVE_PATH,
-            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DURATION,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
         )
         val args = Bundle().apply {
-            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED))
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (" +
+                    "${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})",
+            )
+            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.MediaColumns.DATE_ADDED))
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
             if (trashed) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
         }
         val result = ArrayList<Photo>()
         val calendar = Calendar.getInstance()
-        resolver.query(collection, projection, args, null)?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
-            val takenCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-            val addedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-            val modCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
-            val wCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
-            val hCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
-            val pathCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.RELATIVE_PATH)
-            val mimeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+        resolver.query(files, projection, args, null)?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val takenCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
+            val addedCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val modCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+            val wCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
+            val hCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
+            val pathCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val mimeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+            val durCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
+            val typeCol = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
+                val video = c.getInt(typeCol) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 val taken = c.getLong(takenCol).takeIf { it > 0 } ?: (c.getLong(addedCol) * 1000)
                 calendar.timeInMillis = taken
+                val mime = c.getString(mimeCol) ?: ""
                 result += Photo(
                     id = id,
-                    uri = ContentUris.withAppendedId(collection, id).toString(),
+                    uri = ContentUris.withAppendedId(if (video) videos else images, id).toString(),
                     name = c.getString(nameCol) ?: "",
                     sizeBytes = c.getLong(sizeCol),
                     dateTakenMillis = taken,
@@ -79,14 +95,15 @@ class AndroidPhotoLibrary(
                     width = c.getInt(wCol),
                     height = c.getInt(hCol),
                     folder = c.getString(pathCol) ?: "",
-                    mimeType = c.getString(mimeCol) ?: "",
+                    mimeType = if (video && !mime.startsWith("video/")) "video/mp4" else mime,
+                    durationMs = if (video) c.getLong(durCol) else 0,
                 )
             }
         }
         return result.sortedByDescending { it.dateTakenMillis }
     }
 
-    private fun uriOf(photo: Photo): Uri = ContentUris.withAppendedId(collection, photo.id)
+    private fun uriOf(photo: Photo): Uri = ContentUris.withAppendedId(if (photo.isVideo) videos else images, photo.id)
 
     override suspend fun contentHash(photo: Photo): String? = withContext(Dispatchers.IO) {
         cache.get(photo)?.md5?.let { return@withContext it }
@@ -127,7 +144,15 @@ class AndroidPhotoLibrary(
         hash
     }
 
-    override suspend fun saveHashCache() = withContext(Dispatchers.IO) { cache.save() }
+    override suspend fun insight(photo: Photo): PhotoInsight? = withContext(Dispatchers.IO) {
+        if (photo.isVideo) return@withContext null
+        runCatching { analyzer.analyze(photo, uriOf(photo)) }.getOrNull()
+    }
+
+    override suspend fun saveHashCache() = withContext(Dispatchers.IO) {
+        cache.save()
+        analyzer.save()
+    }
 
     override suspend fun moveToTrash(photos: List<Photo>): Boolean =
         requester.request(MediaStore.createTrashRequest(resolver, photos.map(::uriOf), true))

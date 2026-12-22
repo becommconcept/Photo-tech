@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,11 +39,13 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
     val access by controller.access.collectAsState()
 
     val exactBytes = state.exactGroups.sumOf { it.reclaimableBytes }
-    val similarBytes = state.similarGroups.sumOf { it.reclaimableBytes }
+    val similarGroups = remember(state.similarGroups, settings.snoozedSimilar) { controller.visibleSimilarGroups(state) }
+    val similarBytes = similarGroups.sumOf { it.reclaimableBytes }
     val screenshots = controller.oldScreenshots(state)
     val messaging = controller.messagingImages(state)
     val screenshotsBytes = screenshots.sumOf { it.sizeBytes }
     val messagingBytes = messaging.sumOf { it.sizeBytes }
+    val heavyVideos = controller.heavyVideos(state)
     val reclaimable = exactBytes + similarBytes + screenshotsBytes
 
     Column(
@@ -73,6 +76,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
         when {
             state.loading -> Progress("Lecture de la galerie…", null)
             state.analysisProgress != null -> Progress("Recherche des doublons…", state.analysisProgress)
+            state.insightProgress != null -> Progress("Analyse des lieux, objets et textes…", state.insightProgress)
         }
 
         SectionTitle("À nettoyer")
@@ -87,7 +91,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             InfoCard(
                 CleanupKind.SIMILAR.title,
                 Format.bytes(similarBytes),
-                Format.count(state.similarGroups.size, "groupe"),
+                Format.count(similarGroups.size, "groupe"),
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.SIMILAR)) },
             )
@@ -109,10 +113,37 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             )
         }
 
+        val videos = state.photos.filter { it.isVideo }
+        if (videos.isNotEmpty()) {
+            InfoCard(
+                CleanupKind.HEAVY_VIDEOS.title,
+                Format.bytes(heavyVideos.sumOf { it.sizeBytes }),
+                Format.count(heavyVideos.size, "vidéo") + " de plus de 50 Mo · " +
+                    Format.bytes(videos.sumOf { it.sizeBytes }) + " de vidéos au total",
+                Modifier.fillMaxWidth(),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.HEAVY_VIDEOS)) },
+            )
+        }
+
         Button(
             onClick = { controller.navigator.selectTab(Tab.SORT) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Lancer un tri rapide") }
+
+        val tags by controller.tagStore.tags.collectAsState()
+        val suggestions = remember(state.insights, state.photos, tags, settings.dismissedSuggestions) {
+            controller.suggestions(state, tags)
+        }
+        if (suggestions.isNotEmpty()) {
+            SectionTitle("À ranger")
+            InfoCard(
+                "Tags suggérés",
+                Format.count(suggestions.size, "suggestion"),
+                suggestions.take(3).joinToString(" · ") { it.tag },
+                Modifier.fillMaxWidth(),
+                onClick = { controller.navigator.push(Screen.Suggestions) },
+            )
+        }
 
         SectionTitle("Bilan")
         InfoCard(

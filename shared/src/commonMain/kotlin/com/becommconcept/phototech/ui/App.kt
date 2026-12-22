@@ -31,7 +31,13 @@ import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.domain.Screen
 import com.becommconcept.phototech.domain.Tab
 import com.becommconcept.phototech.model.AccessState
+import com.becommconcept.phototech.ui.screens.AlbumScreen
 import com.becommconcept.phototech.ui.screens.AlbumsScreen
+import com.becommconcept.phototech.ui.screens.SuggestionsScreen
+import com.becommconcept.phototech.ui.screens.PeopleScreen
+import com.becommconcept.phototech.ui.screens.PersonScreen
+import com.becommconcept.phototech.ui.screens.TagPhotosScreen
+import com.becommconcept.phototech.ui.screens.TagsScreen
 import com.becommconcept.phototech.ui.screens.CleanupScreen
 import com.becommconcept.phototech.ui.screens.FolderScreen
 import com.becommconcept.phototech.ui.screens.HomeScreen
@@ -71,6 +77,12 @@ private fun Screen.title(): String = when (this) {
     is Screen.Cleanup -> kind.title
     is Screen.Month -> Format.monthYear(month, year)
     is Screen.Folder -> folder.trimEnd('/').substringAfterLast('/').ifEmpty { folder }
+    Screen.Tags -> "Répertoire des tags"
+    Screen.Suggestions -> "Tags suggérés"
+    Screen.People -> "Personnes"
+    is Screen.PersonPhotos -> "Personne"
+    is Screen.TagPhotos -> "Tag : " + tag
+    is Screen.Album -> name
     is Screen.Viewer -> ""
 }
 
@@ -142,6 +154,12 @@ private fun MainScaffold(controller: AppController) {
             is Screen.Cleanup -> CleanupScreen(controller, screen.kind, modifier)
             is Screen.Month -> MonthScreen(controller, screen.year, screen.month, modifier)
             is Screen.Folder -> FolderScreen(controller, screen.folder, modifier)
+            Screen.Tags -> TagsScreen(controller, modifier)
+            Screen.Suggestions -> SuggestionsScreen(controller, modifier)
+            Screen.People -> PeopleScreen(controller, modifier)
+            is Screen.PersonPhotos -> PersonScreen(controller, screen.key, modifier)
+            is Screen.TagPhotos -> TagPhotosScreen(controller, screen.tag, modifier)
+            is Screen.Album -> AlbumScreen(controller, screen.name, modifier)
             is Screen.Viewer -> ViewerScreen(controller, screen.photoIds, screen.startIndex)
         }
     }

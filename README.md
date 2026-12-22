@@ -25,5 +25,5 @@ Cette clé est publique ; il faudra une vraie clé secrète avant une publicatio
 JDK 21 et SDK Android requis :
 
 ```
-./gradlew :androidApp:assembleDebug
+./gradlew :androidApp:assembleRelease
 ```
