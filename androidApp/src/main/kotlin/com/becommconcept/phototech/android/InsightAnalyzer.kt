@@ -24,7 +24,7 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToLong
 
 /**
- * Analyse du contenu des photos :
+ * Analyse du contenu des photos, et des vidéos sur quelques images :
  * - position GPS lue dans les métadonnées (nécessite ACCESS_MEDIA_LOCATION) ;
  * - nom du lieu par le géocodeur d'Android (service Google, coordonnées envoyées) ;
  * - objets et texte reconnus par ML Kit, sur le téléphone.
@@ -39,24 +39,28 @@ class InsightAnalyzer(private val context: Context) {
     private val geocoder by lazy { if (Geocoder.isPresent()) Geocoder(context, Locale.FRENCH) else null }
 
     private val faceAnalyzer = FaceAnalyzer(context)
+    private val videoFrames = VideoFrames(context)
 
     suspend fun analyze(photo: Photo, uri: Uri): PhotoInsight? {
         val cached = cache.get(photo)
         var faces = faceAnalyzer.cached(photo.id, photo.dateModifiedSeconds)
-        var bitmap: Bitmap? = null
+        var images: List<Bitmap> = emptyList()
         if (cached == null || faces == null) {
-            bitmap = runCatching { loadSmall(uri) }.getOrNull() ?: return null
+            images = if (photo.isVideo) videoFrames.at(uri, VIDEO_POSITIONS, MAX_SIDE)
+            else listOfNotNull(runCatching { loadSmall(uri) }.getOrNull())
+            if (images.isEmpty()) return null
         }
         val base = cached ?: run {
-            val location = readLocation(uri)
-            val labels = runCatching { labels(bitmap!!) }.getOrDefault(emptyList())
-            val text = runCatching { text(bitmap!!) }.getOrDefault("")
+            val location = if (photo.isVideo) videoFrames.location(uri) else readLocation(uri)
+            val labels = images.flatMap { runCatching { labels(it) }.getOrDefault(emptyList()) }.distinct()
+            val text = images.map { runCatching { text(it) }.getOrDefault("") }
+                .filter { it.isNotEmpty() }.distinct().joinToString(" ").take(MAX_TEXT)
             PhotoInsight(location = location, labels = labels, text = text).also { cache.put(photo, it) }
         }
         if (faces == null) {
-            faces = runCatching { faceAnalyzer.analyze(photo.id, photo.dateModifiedSeconds, bitmap!!) }.getOrDefault(emptyList())
+            faces = runCatching { faceAnalyzer.analyze(photo.id, photo.dateModifiedSeconds, images) }.getOrDefault(emptyList())
         }
-        bitmap?.recycle()
+        images.forEach { it.recycle() }
         val place = base.location?.let { placeOf(it) }
         return base.copy(place = place, faces = faces)
     }
@@ -85,7 +89,7 @@ class InsightAnalyzer(private val context: Context) {
 
     private fun loadSmall(uri: Uri): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
-            val max = 1024
+            val max = MAX_SIDE
             val w = info.size.width
             val h = info.size.height
             val scale = minOf(1.0, max.toDouble() / maxOf(w, h))
@@ -100,7 +104,7 @@ class InsightAnalyzer(private val context: Context) {
 
     private suspend fun text(bitmap: Bitmap): String =
         recognizer.process(InputImage.fromBitmap(bitmap, 0)).await().text
-            .replace(Regex("\\s+"), " ").trim().lowercase().take(2000)
+            .replace(Regex("\\s+"), " ").trim().lowercase().take(MAX_TEXT)
 
     /** Nom du lieu, mis en cache par zone d'environ 1 km. */
     private fun placeOf(point: GeoPoint): Place? {
@@ -115,6 +119,13 @@ class InsightAnalyzer(private val context: Context) {
         )
         placeCache.put(key, place)
         return place
+    }
+
+    private companion object {
+        const val MAX_SIDE = 1024
+        const val MAX_TEXT = 2000
+        /** Instants analysés dans une vidéo, de 0 (début) à 1 (fin). */
+        val VIDEO_POSITIONS = listOf(0.15f, 0.5f, 0.85f)
     }
 }
 

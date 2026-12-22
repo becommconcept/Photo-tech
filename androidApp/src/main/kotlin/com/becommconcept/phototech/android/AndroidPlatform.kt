@@ -59,11 +59,12 @@ class AndroidPlatform(private val context: Context, private val bridge: Activity
 
     private val sharer = Sharer(context)
 
-    override suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?) =
-        sharer.share(photos, removeLocation, reduced, target)
+    override suspend fun share(
+        photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?, onProgress: (Int, Float) -> Unit,
+    ): Int = sharer.share(photos, removeLocation, reduced, target, onProgress)
 
-    override fun shareTargets(preferDrive: Boolean): List<ShareTarget> =
-        runCatching { sharer.targets(preferDrive) }.getOrDefault(emptyList())
+    override fun shareTargets(preferDrive: Boolean, video: Boolean): List<ShareTarget> =
+        runCatching { sharer.targets(preferDrive, video) }.getOrDefault(emptyList())
 
     /** Branchés par MainActivity : choix d'un fichier à créer ou à ouvrir. */
     var exportRequester: ((String, (Uri?) -> Unit) -> Unit)? = null

@@ -14,6 +14,8 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
         private set
     lateinit var platform: AndroidPlatform
         private set
+    lateinit var vault: AndroidVaultStore
+        private set
     lateinit var controller: AppController
         private set
 
@@ -23,6 +25,7 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
         bridge = ActivityBridge(this)
         platform = AndroidPlatform(this, bridge)
         val writer = MediaWriter(this)
+        vault = AndroidVaultStore(this, bridge, writer)
         controller = AppController(
             library = AndroidPhotoLibrary(this, mediaRequester),
             settingsStore = PrefsSettingsStore(this),
@@ -32,7 +35,7 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
             platform = platform,
             editor = AndroidPhotoEditor(this, writer),
             backupTool = ZipBackup(this, bridge, writer),
-            vault = AndroidVaultStore(this, bridge, writer),
+            vault = vault,
         )
         Reminders.createChannel(this)
         AnalysisWorker.schedulePeriodic(this)

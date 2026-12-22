@@ -33,6 +33,8 @@ class AndroidPhotoLibrary(
     private val cache = HashCache(File(context.filesDir, "hashes.tsv"))
     private val analyzer = InsightAnalyzer(context)
     private val qualityAnalyzer = QualityAnalyzer(context)
+    private val videoFrames = VideoFrames(context)
+    private val signatures = SignatureCache(File(context.filesDir, "videos.tsv"))
 
     override suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = false) }
 
@@ -129,25 +131,37 @@ class AndroidPhotoLibrary(
         cache.get(photo)?.dhash?.let { return@withContext it }
         val hash = runCatching {
             val thumb = resolver.loadThumbnail(uriOf(photo), Size(96, 96), null)
-            val small = Bitmap.createScaledBitmap(thumb, 9, 8, true)
-            val gray = IntArray(72)
-            for (y in 0 until 8) for (x in 0 until 9) {
-                val p = small.getPixel(x, y)
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-                gray[y * 9 + x] = (r * 299 + g * 587 + b * 114) / 1000
-            }
-            if (small !== thumb) small.recycle()
-            thumb.recycle()
-            DuplicateFinder.dHash(gray)
+            hashOf(thumb).also { thumb.recycle() }
         }.getOrNull()
         if (hash != null) cache.put(photo, dhash = hash)
         hash
     }
 
+    private fun hashOf(image: Bitmap): Long {
+        val small = Bitmap.createScaledBitmap(image, 9, 8, true)
+        val gray = IntArray(72)
+        for (y in 0 until 8) for (x in 0 until 9) {
+            val p = small.getPixel(x, y)
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            gray[y * 9 + x] = (r * 299 + g * 587 + b * 114) / 1000
+        }
+        if (small !== image) small.recycle()
+        return DuplicateFinder.dHash(gray)
+    }
+
+    override suspend fun videoSignature(video: Photo): List<Long>? = withContext(Dispatchers.IO) {
+        signatures.get(video)?.let { return@withContext it }
+        // Images exactes : deux versions d'une même vidéo n'ont pas leurs images clés aux mêmes instants.
+        val frames = videoFrames.at(uriOf(video), SIGNATURE_POSITIONS, 96, precise = true)
+        val hashes = frames.map { f -> hashOf(f).also { f.recycle() } }
+        if (hashes.size < SIGNATURE_POSITIONS.size) return@withContext null
+        signatures.put(video, hashes)
+        hashes
+    }
+
     override suspend fun insight(photo: Photo): PhotoInsight? = withContext(Dispatchers.IO) {
-        if (photo.isVideo) return@withContext null
         runCatching { analyzer.analyze(photo, uriOf(photo)) }.getOrNull()
     }
 
@@ -161,6 +175,7 @@ class AndroidPhotoLibrary(
 
     override suspend fun saveHashCache() = withContext(Dispatchers.IO) {
         cache.save()
+        signatures.save()
         analyzer.save()
         qualityAnalyzer.save()
     }
@@ -173,6 +188,54 @@ class AndroidPhotoLibrary(
 
     override suspend fun deleteForever(photos: List<Photo>): Boolean =
         requester.request(MediaStore.createDeleteRequest(resolver, photos.map(::uriOf)))
+}
+
+/** Instants comparés entre deux vidéos, de 0 (début) à 1 (fin). */
+private val SIGNATURE_POSITIONS = listOf(0.2f, 0.5f, 0.8f)
+
+/** Empreintes des vidéos : « id, date de modif, taille, empreintes séparées par des virgules ». */
+private class SignatureCache(private val file: File) {
+    private class Entry(val modified: Long, val size: Long, val hashes: List<Long>)
+
+    private val entries = HashMap<Long, Entry>()
+    private var loaded = false
+    private var dirty = false
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        if (!file.exists()) return
+        file.forEachLine { line ->
+            val f = line.split('\t')
+            if (f.size == 4) runCatching {
+                entries[f[0].toLong()] = Entry(f[1].toLong(), f[2].toLong(), f[3].split(',').map { it.toLong() })
+            }
+        }
+    }
+
+    @Synchronized
+    fun get(video: Photo): List<Long>? {
+        ensureLoaded()
+        return entries[video.id]?.takeIf { it.modified == video.dateModifiedSeconds && it.size == video.sizeBytes }?.hashes
+    }
+
+    @Synchronized
+    fun put(video: Photo, hashes: List<Long>) {
+        ensureLoaded()
+        entries[video.id] = Entry(video.dateModifiedSeconds, video.sizeBytes, hashes)
+        dirty = true
+    }
+
+    @Synchronized
+    fun save() {
+        if (!dirty) return
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.bufferedWriter().use { w ->
+            entries.forEach { (id, e) -> w.write("$id\t${e.modified}\t${e.size}\t${e.hashes.joinToString(",")}\n") }
+        }
+        tmp.renameTo(file)
+        dirty = false
+    }
 }
 
 /** Empreintes déjà calculées, invalidées si le fichier a changé (date de modification ou taille). */

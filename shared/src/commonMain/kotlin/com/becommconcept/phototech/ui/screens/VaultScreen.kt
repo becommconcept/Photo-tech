@@ -68,6 +68,9 @@ import com.becommconcept.phototech.model.VaultStatus
 import com.becommconcept.phototech.ui.BottomActionBar
 import com.becommconcept.phototech.ui.ConfirmDialog
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.PlayableVideo
+import com.becommconcept.phototech.ui.VideoBadge
+import com.becommconcept.phototech.ui.VideoSource
 import kotlinx.coroutines.launch
 
 private const val MIN_CODE = 6
@@ -101,10 +104,11 @@ fun VaultScreen(controller: AppController, modifier: Modifier) {
             VaultContent(controller, modifier)
             if (pending.isNotEmpty()) {
                 ConfirmDialog(
-                    title = "Mettre " + Format.count(pending.size, "photo") + " dans le coffre ?",
+                    title = "Mettre " + Format.media(pending) + " dans le coffre ?",
                     body = "Une copie chiffrée est créée et vérifiée, puis l'original est effacé de la galerie, sans passer " +
                         "par la corbeille. Une copie déjà envoyée à Google Photos ou à un autre service y reste : " +
-                        "pensez à l'effacer là-bas aussi.",
+                        "pensez à l'effacer là-bas aussi." +
+                        if (pending.any { it.isVideo }) " Une longue vidéo peut prendre quelques minutes." else "",
                     confirmLabel = "Mettre au coffre",
                     onDismiss = controller.enrich::forgetPending,
                     onConfirm = { controller.enrich.moveToVault(pending) },
@@ -162,12 +166,12 @@ private fun CreateVault(controller: AppController, modifier: Modifier) {
         Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
         Text("Créer votre coffre", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Les photos du coffre sont chiffrées et disparaissent de la galerie. Idéal pour les papiers d'identité et les documents.",
+            "Les photos et les vidéos du coffre sont chiffrées et disparaissent de la galerie. Idéal pour les papiers d'identité et les documents.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "Retenez bien ce code : personne ne peut le retrouver, et sans lui les photos sont perdues. " +
-                "Désinstaller Photo-tech ou effacer ses données supprime aussi le coffre : sortez d'abord vos photos.",
+            "Retenez bien ce code : personne ne peut le retrouver, et sans lui le contenu du coffre est perdu. " +
+                "Désinstaller Photo-tech ou effacer ses données supprime aussi le coffre : sortez d'abord ce que vous voulez garder.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
         )
@@ -239,7 +243,7 @@ private fun VaultContent(controller: AppController, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                Format.count(items.size, "photo") + " · " + Format.bytes(items.sumOf { it.sizeBytes }),
+                countOf(items) + " · " + Format.bytes(items.sumOf { it.sizeBytes }),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -249,7 +253,7 @@ private fun VaultContent(controller: AppController, modifier: Modifier) {
         if (items.isEmpty()) {
             EmptyState(
                 "Le coffre est vide",
-                "Ouvrez une photo ou sélectionnez-en plusieurs, puis touchez ⋮ et « Mettre dans le coffre ».",
+                "Ouvrez une photo ou une vidéo, ou sélectionnez-en plusieurs, puis touchez ⋮ et « Mettre dans le coffre ».",
                 Modifier.weight(1f),
             )
         } else {
@@ -294,7 +298,7 @@ private fun VaultContent(controller: AppController, modifier: Modifier) {
     if (deleting) {
         ConfirmDialog(
             title = "Effacer définitivement ?",
-            body = Format.count(selection.size, "photo") + " du coffre ne pourront plus être récupérées : le coffre n'a pas de corbeille.",
+            body = countOf(items.filter { it.id in selected }) + " du coffre ne pourront plus être récupérées : le coffre n'a pas de corbeille.",
             confirmLabel = "Effacer",
             onDismiss = { deleting = false },
             onConfirm = {
@@ -304,6 +308,11 @@ private fun VaultContent(controller: AppController, modifier: Modifier) {
             },
         )
     }
+}
+
+private fun countOf(items: List<VaultItem>): String {
+    val videos = items.count { it.isVideo }
+    return Format.media(items.size - videos, videos)
 }
 
 @Composable
@@ -318,6 +327,7 @@ private fun VaultThumb(controller: AppController, item: VaultItem, selected: Boo
         if (bytes != null) {
             AsyncImage(bytes, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
+        if (item.isVideo) VideoBadge(item.durationMs, Modifier.align(Alignment.TopStart))
     }
 }
 
@@ -347,32 +357,37 @@ private fun VaultOptions(controller: AppController, modifier: Modifier, onClose:
         Text("Changer le code", style = MaterialTheme.typography.titleMedium)
         NewCodeForm("Changer le code") { result = if (vault.changeCode(it)) "Code changé." else "Le code n'a pas pu être changé." }
         result?.let { Text(it) }
-        TextButton(onClick = onClose) { Text("Revenir aux photos") }
+        TextButton(onClick = onClose) { Text("Revenir au coffre") }
     }
 }
 
-/** Photo du coffre en plein écran, déchiffrée en mémoire seulement. */
+/** Photo ou vidéo du coffre en plein écran, déchiffrée en mémoire seulement. */
 @Composable
 fun VaultViewerScreen(controller: AppController, itemIds: List<String>, startIndex: Int) {
     VaultGuard(controller)
     val vault = controller.enrich.vault
     val status by vault.status.collectAsState()
+    val videos = remember(itemIds) { vault.items.value.filter { it.isVideo }.map { it.id }.toSet() }
     LaunchedEffect(status) { if (status != VaultStatus.UNLOCKED) controller.navigator.back() }
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, itemIds.lastIndex)) { itemIds.size }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { itemIds[it] }) { page ->
+            val id = itemIds[page]
+            val isVideo = id in videos
             var failed by remember { mutableStateOf(false) }
-            val bytes by produceState<ByteArray?>(null, itemIds[page]) {
-                value = vault.content(itemIds[page])
+            val bytes by produceState<ByteArray?>(null, id) {
+                // Une vidéo ne tient pas en mémoire : on montre sa miniature, puis le lecteur la déchiffre peu à peu.
+                value = if (isVideo) vault.thumbnail(id) else vault.content(id)
                 failed = value == null
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
                     bytes != null ->
                         AsyncImage(bytes, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                    failed -> Text("Cette photo ne peut pas être lue.", color = Color.White)
+                    failed -> Text("Ce fichier ne peut pas être lu.", color = Color.White)
                     else -> CircularProgressIndicator()
                 }
+                if (isVideo && !failed) PlayableVideo(VideoSource.Vault(id), active = pager.settledPage == page)
             }
         }
         IconButton(onClick = { controller.navigator.back() }, modifier = Modifier.safeDrawingPadding()) {

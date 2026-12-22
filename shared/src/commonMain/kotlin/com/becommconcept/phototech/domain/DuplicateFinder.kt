@@ -63,8 +63,26 @@ object DuplicateFinder {
         val items = hashes.entries
             .filter { it.key.id !in exclude }
             .sortedBy { it.key.dateTakenMillis }
-        val parent = IntArray(items.size) { it }
-        fun find(i: Int): Int {
+        val sets = Sets(items.size)
+        for (i in items.indices) {
+            var j = i + 1
+            while (j < items.size &&
+                items[j].key.dateTakenMillis - items[i].key.dateTakenMillis <= windowMillis
+            ) {
+                if (hamming(items[i].value, items[j].value) <= maxDistance) {
+                    sets.join(i, j)
+                }
+                j++
+            }
+        }
+        return sets.groups(items.map { it.key })
+    }
+
+    /** Ensembles d'éléments reliés de proche en proche. */
+    private class Sets(size: Int) {
+        private val parent = IntArray(size) { it }
+
+        private fun find(i: Int): Int {
             var x = i
             while (parent[x] != x) {
                 parent[x] = parent[parent[x]]
@@ -72,26 +90,60 @@ object DuplicateFinder {
             }
             return x
         }
-        for (i in items.indices) {
-            var j = i + 1
-            while (j < items.size &&
-                items[j].key.dateTakenMillis - items[i].key.dateTakenMillis <= windowMillis
-            ) {
-                if (hamming(items[i].value, items[j].value) <= maxDistance) {
-                    parent[find(j)] = find(i)
-                }
-                j++
-            }
+
+        fun join(i: Int, j: Int) {
+            parent[find(j)] = find(i)
         }
-        return items.indices
+
+        fun groups(items: List<Photo>): List<DuplicateGroup> = items.indices
             .groupBy { find(it) }
             .values
             .filter { it.size > 1 }
             .map { idx ->
-                val group = idx.map { items[it].key }
+                val group = idx.map { items[it] }
                 DuplicateGroup(group, bestOf(group), exact = false)
             }
             .sortedByDescending { it.reclaimableBytes }
+    }
+
+    // ---- Vidéos ----
+
+    /** Écart de durée toléré entre deux versions d'une même vidéo (une messagerie la recoupe à quelques images près). */
+    private const val SAME_DURATION_MS = 500L
+    private const val MIN_VIDEO_MS = 1000L
+    private const val MAX_VIDEO_DISTANCE = 6
+
+    /** Vidéos dont la durée est presque celle d'une autre : les seules qui puissent en être une autre version. */
+    fun sameDurationCandidates(photos: List<Photo>, exclude: Set<Long> = emptySet()): List<Photo> {
+        val videos = photos.filter { it.isVideo && it.durationMs >= MIN_VIDEO_MS && it.id !in exclude }.sortedBy { it.durationMs }
+        return videos.filterIndexed { i, v ->
+            (i > 0 && v.durationMs - videos[i - 1].durationMs <= SAME_DURATION_MS) ||
+                (i < videos.lastIndex && videos[i + 1].durationMs - v.durationMs <= SAME_DURATION_MS)
+        }
+    }
+
+    /**
+     * Versions d'une même vidéo (reçue par messagerie, réencodée…) : même durée et mêmes images aux mêmes instants.
+     * La date ne compte pas, car une copie reçue porte celle de sa réception. Deux prises différentes
+     * d'une même scène ne sont pas regroupées, d'où un seuil plus strict que pour les photos.
+     */
+    fun similarVideos(signatures: Map<Photo, List<Long>>, maxDistance: Int): List<DuplicateGroup> {
+        val limit = maxDistance.coerceAtMost(MAX_VIDEO_DISTANCE)
+        // Des images unies (noir, écran vide) se ressemblent toutes : elles ne prouvent rien.
+        val items = signatures.entries
+            .filter { (_, s) -> s.isNotEmpty() && s.count { it.countOneBits() in 6..58 } * 2 > s.size }
+            .sortedBy { it.key.durationMs }
+        val sets = Sets(items.size)
+        for (i in items.indices) {
+            var j = i + 1
+            while (j < items.size && items[j].key.durationMs - items[i].key.durationMs <= SAME_DURATION_MS) {
+                val a = items[i].value
+                val b = items[j].value
+                if (a.size == b.size && a.indices.all { hamming(a[it], b[it]) <= limit }) sets.join(i, j)
+                j++
+            }
+        }
+        return sets.groups(items.map { it.key })
     }
 
     fun hamming(a: Long, b: Long): Int = (a xor b).countOneBits()

@@ -62,8 +62,8 @@ fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifi
             controller,
             photos = controller.messagingImages(state),
             preselectAll = false,
-            emptyTitle = "Aucune image de messagerie",
-            emptyBody = "Les images reçues par WhatsApp, Telegram, Messenger ou Signal apparaîtront ici.",
+            emptyTitle = "Rien de vos messageries",
+            emptyBody = "Les images et vidéos reçues par WhatsApp, Telegram, Messenger ou Signal apparaîtront ici.",
             modifier = modifier,
         )
         CleanupKind.FAILED -> FailedScreen(controller, modifier)
@@ -93,7 +93,7 @@ private fun GroupsCleanup(
         EmptyState(
             if (analyzing) "Analyse en cours…" else "Rien à nettoyer",
             if (kind == CleanupKind.EXACT) "Aucun doublon exact trouvé dans la galerie."
-            else "Aucune série de photos presque identiques trouvée.",
+            else "Aucune série de photos ou de vidéos presque identiques trouvée.",
             modifier,
         )
         return
@@ -102,7 +102,7 @@ private fun GroupsCleanup(
     val toDelete = all.filter { it.id in selected }
     Column(modifier.fillMaxSize()) {
         Text(
-            "La photo marquée « À garder » est la meilleure de chaque groupe. Touchez une photo pour changer la sélection ; " +
+            "« À garder » désigne la meilleure version de chaque groupe. Touchez une photo ou une vidéo pour changer la sélection ; " +
                 "appui long pour l'agrandir.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -117,7 +117,7 @@ private fun GroupsCleanup(
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
-                            Format.count(group.photos.size, "photo") + " · " +
+                            Format.media(group.photos) + " · " +
                                 Format.date(group.keep.day, group.keep.month, group.keep.year),
                             style = MaterialTheme.typography.labelLarge,
                         )
@@ -173,7 +173,7 @@ private fun GridCleanup(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                Format.count(photos.size, if (showSize) "vidéo" else "image") + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
+                Format.media(photos) + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -207,7 +207,7 @@ fun DeleteBar(
     var confirm by remember { mutableStateOf(false) }
     BottomActionBar {
         Text(
-            Format.count(toDelete.size, "photo") + "\n" + Format.bytes(toDelete.sumOf { it.sizeBytes }),
+            Format.media(toDelete) + "\n" + Format.bytes(toDelete.sumOf { it.sizeBytes }),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
@@ -225,7 +225,7 @@ fun DeleteBar(
             text = {
                 Column {
                     Text(
-                        Format.count(toDelete.size, "photo") + " (" + Format.bytes(toDelete.sumOf { it.sizeBytes }) +
+                        Format.media(toDelete) + " (" + Format.bytes(toDelete.sumOf { it.sizeBytes }) +
                             ") iront dans la corbeille d'Android. Vous pourrez les restaurer pendant 30 jours.",
                     )
                     TextButton(onClick = {

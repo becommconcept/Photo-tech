@@ -14,12 +14,19 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import com.becommconcept.phototech.domain.LocationNotRemoved
+import com.becommconcept.phototech.model.CompressionLevel
 import com.becommconcept.phototech.model.Photo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import kotlin.coroutines.coroutineContext
 
 /** Prépare les fichiers à partager puis ouvre le menu de partage d'Android. */
 class Sharer(private val context: Context) {
@@ -27,11 +34,23 @@ class Sharer(private val context: Context) {
 
     private val prefs get() = context.getSharedPreferences("share_targets", Context.MODE_PRIVATE)
 
-    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?) {
+    /** Renvoie le nombre de vidéos parties en taille d'origine faute d'avoir pu être réduites. */
+    suspend fun share(
+        photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?, onProgress: (Int, Float) -> Unit,
+    ): Int {
+        var notReduced = 0
         val uris = withContext(Dispatchers.IO) {
             dir.deleteRecursively()
             dir.mkdirs()
-            photos.mapIndexed { i, p -> prepare(p, i, removeLocation, reduced) }
+            photos.mapIndexed { i, p ->
+                coroutineContext.ensureActive()
+                onProgress(i, 0f)
+                if (!p.isVideo) return@mapIndexed prepare(p, i, removeLocation, reduced)
+                val reducible = reduced && !isLight(p)
+                val small = if (reducible) reduceVideo(p, i, removeLocation) { onProgress(i, it) } else null
+                if (reducible && small == null) notReduced++
+                small ?: prepareVideo(p, i, removeLocation) { onProgress(i, it) }
+            }
         }
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
@@ -52,7 +71,7 @@ class Sharer(private val context: Context) {
                 intent.component = component
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 withContext(Dispatchers.Main) { context.startActivity(intent) }
-                return
+                return notReduced
             }
         }
         // Le choix fait dans le menu système nous revient par ShareChosenReceiver, pour les raccourcis.
@@ -63,7 +82,56 @@ class Sharer(private val context: Context) {
         val chooser = Intent.createChooser(intent, "Partager avec", callback.intentSender)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         withContext(Dispatchers.Main) { context.startActivity(chooser) }
+        return notReduced
     }
+
+    /** Vidéo déjà aussi légère que sa version réduite, ou assez petite pour toutes les messageries. */
+    private fun isLight(video: Photo) =
+        video.sizeBytes <= maxOf(SMALL_VIDEO, video.durationMs / 1000 * CompressionLevel.STRONG.videoBitrate / 8)
+
+    /** Version 720p, ou null si la vidéo n'a pas pu être réencodée ou si elle n'y gagne rien. */
+    private suspend fun reduceVideo(video: Photo, index: Int, removeLocation: Boolean, onProgress: (Float) -> Unit): Uri? {
+        val out = File(dir, "${index}_" + baseName(video) + ".mp4")
+        val done = VideoCompressor(context).compress(video, CompressionLevel.STRONG, out, keepPlace = !removeLocation, onProgress)
+        if (done && out.length() < video.sizeBytes) return fileUri(out)
+        out.delete()
+        return null
+    }
+
+    /** Vidéo en qualité d'origine ; si sa position doit être retirée, c'est une copie sans les étiquettes GPS qui part. */
+    private suspend fun prepareVideo(video: Photo, index: Int, removeLocation: Boolean, onProgress: (Float) -> Unit): Uri {
+        val source = Uri.parse(video.uri)
+        val own = source.scheme == "file"
+        val untouched = if (own) fileUri(File(source.path!!)) else source
+        if (!removeLocation) return untouched
+
+        // Sans l'autorisation de voir les positions, Android nous les cache : on ne peut pas savoir s'il y en a une.
+        val original = if (own) source else runCatching { MediaStore.setRequireOriginal(source) }.getOrDefault(source)
+        val found = runCatching {
+            context.contentResolver.openFileDescriptor(original, "r")!!.use { fd ->
+                FileInputStream(fd.fileDescriptor).channel.use { Mp4Location.find(it) }
+            }
+        }.getOrNull()
+        when (found) {
+            Mp4Location.Found.NONE -> return untouched
+            Mp4Location.Found.TRACK -> throw LocationNotRemoved(video.name)
+            Mp4Location.Found.UNKNOWN_FORMAT -> {
+                if (VideoFrames(context).location(source) == null) return untouched
+                throw LocationNotRemoved(video.name)
+            }
+            Mp4Location.Found.TAGS, null -> Unit
+        }
+        val extension = video.name.substringAfterLast('.', "mp4")
+        val out = File(dir, "${index}_" + baseName(video) + "." + extension)
+        val watch = CopyWatch(coroutineContext.job, video.sizeBytes, onProgress)
+        context.contentResolver.openInputStream(source)!!.use { input ->
+            out.outputStream().use { watch.reading(input).copyTo(it, 256 * 1024) }
+        }
+        if (!Mp4Location.strip(out)) throw LocationNotRemoved(video.name)
+        return fileUri(out)
+    }
+
+    private fun baseName(photo: Photo) = photo.name.substringBeforeLast('.').ifEmpty { if (photo.isVideo) "video" else "photo" }.take(60)
 
     /** Compte un partage vers cette application. */
     fun record(component: ComponentName) {
@@ -72,9 +140,9 @@ class Sharer(private val context: Context) {
     }
 
     /** Jusqu'à 5 raccourcis : les plus utilisés, complétés par les applications courantes installées. */
-    fun targets(preferDrive: Boolean): List<ShareTarget> {
+    fun targets(preferDrive: Boolean, video: Boolean): List<ShareTarget> {
         val pm = context.packageManager
-        val probe = Intent(Intent.ACTION_SEND).setType("image/jpeg")
+        val probe = Intent(Intent.ACTION_SEND).setType(if (video) "video/mp4" else "image/jpeg")
         val available = pm.queryIntentActivities(probe, 0).associateBy {
             ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString()
         }
@@ -108,13 +176,12 @@ class Sharer(private val context: Context) {
 
     private fun prepare(photo: Photo, index: Int, removeLocation: Boolean, reduced: Boolean): Uri {
         val source = Uri.parse(photo.uri)
-        // Les vidéos partent telles quelles (pas de ré-encodage sur le téléphone).
-        if (photo.isVideo || (!removeLocation && !reduced)) {
+        if (!removeLocation && !reduced) {
             // Une photo filtrée non enregistrée est un fichier privé : il faut le prêter à l'autre appli.
             return if (source.scheme == "file") fileUri(File(source.path!!)) else source
         }
 
-        val base = photo.name.substringBeforeLast('.').ifEmpty { "photo" }.take(60)
+        val base = baseName(photo)
         if (reduced || photo.mimeType != "image/jpeg") {
             // Ré-encodage : le nouveau fichier ne contient aucune métadonnée (ni GPS ni appareil).
             val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, source)) { d, info, _ ->
@@ -143,6 +210,7 @@ class Sharer(private val context: Context) {
         FileProvider.getUriForFile(context, context.packageName + ".share", file)
 
     companion object {
+        private const val SMALL_VIDEO = 5L * 1024 * 1024
         const val DRIVE = "com.google.android.apps.docs"
         private val COMMON_PACKAGES = listOf(
             "com.whatsapp", "com.google.android.apps.messaging", DRIVE, "org.telegram.messenger",

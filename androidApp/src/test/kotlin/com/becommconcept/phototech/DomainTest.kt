@@ -57,10 +57,9 @@ class DomainTest {
     }
 
     @Test
-    fun `captures videos et messageries ne sont jamais ratees`() {
+    fun `captures et messageries ne sont jamais ratees`() {
         assertNull(flaw(testPhoto(1, 2025, 1, 1, folder = "Pictures/Screenshots/"), ::smooth))
         assertNull(flaw(testPhoto(1, 2025, 1, 1, folder = "Pictures/WhatsApp/"), ::smooth))
-        assertNull(flaw(testPhoto(1, 2025, 1, 1, mime = "video/mp4"), ::smooth))
     }
 
     // ---- Filtres ----

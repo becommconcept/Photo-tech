@@ -4,8 +4,11 @@ import com.becommconcept.phototech.model.PhotoFilter
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-/** Réglages d'un filtre. Les valeurs par défaut ne changent rien à l'image. */
-private data class Recipe(
+/**
+ * Réglages d'un filtre. Les valeurs par défaut ne changent rien à l'image.
+ * Publics car les vidéos sont filtrées par la puce graphique, avec les mêmes réglages (FilterEffect sur Android).
+ */
+data class Recipe(
     /** 0 = gris, 1 = couleurs d'origine, plus de 1 = couleurs renforcées. */
     val saturation: Float = 1f,
     /** Multiplicateur de chaque couleur (rouge, vert, bleu), appliqué après la saturation. */
@@ -37,7 +40,7 @@ object FilterEngine {
     /** Grand côté de l'image réduite à fournir à [lumaMap]. */
     const val MAP_SIZE = 64
 
-    private fun recipe(f: PhotoFilter): Recipe = when (f) {
+    fun recipe(f: PhotoFilter): Recipe = when (f) {
         PhotoFilter.MONO -> Recipe(saturation = 0f)
         PhotoFilter.MONO_CONTRAST -> Recipe(saturation = 0f, contrast = 1.45f, brightness = -4f)
         PhotoFilter.MONO_BLUE -> Recipe(

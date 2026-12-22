@@ -36,8 +36,8 @@ fun FailedScreen(controller: AppController, modifier: Modifier) {
 
     if (all.isEmpty()) {
         EmptyState(
-            if (state.analysisProgress != null) "Analyse en cours…" else "Aucune photo ratée",
-            "Les photos floues, trop sombres, surexposées ou prises par erreur apparaîtront ici.",
+            if (state.analysisProgress != null) "Analyse en cours…" else "Rien de raté",
+            "Les photos floues, trop sombres, surexposées ou prises par erreur apparaîtront ici, avec les vidéos noires ou de moins de 2 secondes.",
             modifier,
         )
         return

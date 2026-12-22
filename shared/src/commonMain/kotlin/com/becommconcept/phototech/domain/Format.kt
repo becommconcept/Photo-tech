@@ -1,5 +1,6 @@
 package com.becommconcept.phototech.domain
 
+import com.becommconcept.phototech.model.Photo
 import kotlin.math.roundToLong
 
 object Format {
@@ -58,6 +59,21 @@ object Format {
         val m = (total % 3600) / 60
         val sec = (total % 60).toString().padStart(2, '0')
         return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$sec" else "$m:$sec"
+    }
+
+    /** « 12 photos », « 3 vidéos » ou « 12 photos et 3 vidéos » ; [state] s'accorde, par exemple « gardée ». */
+    fun media(items: Collection<Photo>, state: String? = null): String {
+        val videos = items.count { it.isVideo }
+        return media(items.size - videos, videos, state)
+    }
+
+    fun media(photos: Int, videos: Int, state: String? = null): String {
+        val text = when {
+            videos == 0 -> count(photos, "photo")
+            photos == 0 -> count(videos, "vidéo")
+            else -> count(photos, "photo") + " et " + count(videos, "vidéo")
+        }
+        return if (state == null) text else text + " " + if (photos + videos > 1) state + "s" else state
     }
 
     fun count(n: Int, singular: String, plural: String = singular + "s"): String =

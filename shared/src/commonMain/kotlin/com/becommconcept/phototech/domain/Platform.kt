@@ -20,8 +20,11 @@ interface PhotoLibrary {
     /** Empreinte visuelle sur 64 bits (dHash), ou null si illisible. */
     suspend fun perceptualHash(photo: Photo): Long?
 
+    /** Empreintes visuelles d'une vidéo à plusieurs instants fixes, ou null si elle est illisible. */
+    suspend fun videoSignature(video: Photo): List<Long>?
+
     /**
-     * Analyse du contenu d'une photo : position GPS, nom du lieu, objets reconnus, texte lu.
+     * Analyse du contenu d'une photo ou d'une vidéo (sur quelques images) : position GPS, nom du lieu, objets reconnus, texte lu.
      * Les résultats sont mis en cache ; renvoie null si la photo est illisible.
      */
     suspend fun insight(photo: Photo): PhotoInsight?
@@ -82,6 +85,9 @@ interface SettingsStore {
 /** Application vers laquelle partager directement. [key] est propre au système. */
 class ShareTarget(val key: String, val label: String, val icon: androidx.compose.ui.graphics.ImageBitmap?)
 
+/** La position GPS de ce fichier n'a pas pu être retirée. */
+class LocationNotRemoved(val name: String) : Exception(name)
+
 /** Actions qui passent par le système : permissions, réglages, rappels. */
 interface PlatformActions {
     val appVersion: String
@@ -101,15 +107,24 @@ interface PlatformActions {
     /**
      * Ouvre le menu de partage du système.
      * [removeLocation] : retire la position GPS et les autres métadonnées.
-     * [reduced] : envoie une version allégée (2048 px de côté au plus).
+     * [reduced] : envoie une version allégée (2048 px de côté au plus, 720p pour une vidéo).
+     * [onProgress] reçoit le numéro du fichier en préparation et son avancement, de 0 à 1.
+     * Renvoie le nombre de vidéos qui n'ont pas pu être allégées et partent dans leur taille d'origine.
+     * Lève [LocationNotRemoved], sans rien partager, si une position GPS ne peut pas être retirée.
      */
-    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String? = null)
+    suspend fun share(
+        photos: List<Photo>,
+        removeLocation: Boolean,
+        reduced: Boolean,
+        target: String? = null,
+        onProgress: (Int, Float) -> Unit = { _, _ -> },
+    ): Int
 
     /**
      * Raccourcis de partage : les applications les plus utilisées depuis Photo-tech
      * (ou, au début, les plus courantes parmi celles installées). [preferDrive] place Drive en tête.
      */
-    fun shareTargets(preferDrive: Boolean): List<ShareTarget>
+    fun shareTargets(preferDrive: Boolean, video: Boolean = false): List<ShareTarget>
 
     /** Enregistre un fichier texte là où l'utilisateur le choisit. [onDone] reçoit true si c'est fait. */
     fun exportText(suggestedName: String, content: String, onDone: (Boolean) -> Unit)

@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.becommconcept.phototech.domain.Tab
 import com.becommconcept.phototech.model.AccessState
 import com.becommconcept.phototech.ui.LocalPhotoMap
+import com.becommconcept.phototech.ui.LocalVideoPlayer
 import com.becommconcept.phototech.ui.PhotoTechApp
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -71,7 +72,12 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            CompositionLocalProvider(LocalPhotoMap provides { photos, onOpen -> OsmPhotoMap(photos, onOpen) }) {
+            CompositionLocalProvider(
+                LocalPhotoMap provides { photos, onOpen -> OsmPhotoMap(photos, onOpen) },
+                LocalVideoPlayer provides { source, playing, controls, onError, modifier ->
+                    AndroidVideoPlayer(app.vault, source, playing, controls, onError, modifier)
+                },
+            ) {
                 PhotoTechApp(app.controller)
             }
         }
@@ -130,7 +136,10 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("askedVideos", true).apply()
             photoPermissionLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_VIDEO))
         }
-        app.controller.onAccessChanged(access)
+        // Avec un accès partiel, l'utilisateur choisit lui-même photos et vidéos : rien à signaler.
+        val videos = access != AccessState.FULL || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            granted(Manifest.permission.READ_MEDIA_VIDEO)
+        app.controller.onAccessChanged(access, videos)
     }
 
     private fun requestPhotoAccess() {

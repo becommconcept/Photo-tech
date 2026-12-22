@@ -45,14 +45,15 @@ fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> 
     var removeLocation by remember { mutableStateOf(true) }
     var reduced by remember { mutableStateOf(false) }
     val heavy = albumName != null || photos.size > 10 || photos.sumOf { it.sizeBytes } > 25L * 1024 * 1024
-    val targets = remember(heavy) { controller.platform.shareTargets(preferDrive = heavy) }
+    val hasVideo = photos.any { it.isVideo }
+    val targets = remember(heavy) { controller.platform.shareTargets(preferDrive = heavy, video = hasVideo) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                if (albumName != null) "Partager l'album « $albumName »" else "Partager " + Format.count(photos.size, "photo"),
+                if (albumName != null) "Partager l'album « $albumName »" else "Partager " + Format.media(photos),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -67,7 +68,7 @@ fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> 
                 Column(Modifier.weight(1f)) {
                     Text("Retirer la position GPS", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Le destinataire ne saura pas où la photo a été prise.",
+                        "Le destinataire ne saura pas où la prise de vue a eu lieu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -85,7 +86,8 @@ fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> 
                 }
             }
             Text(
-                if (reduced) "Plus légère, idéale pour les messageries."
+                if (reduced) "Plus légère, idéale pour les messageries." +
+                    if (hasVideo) " Vidéos en 720p : la préparation peut prendre plusieurs minutes." else ""
                 else "Taille d'origine : " + Format.bytes(photos.sumOf { it.sizeBytes }) + ".",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

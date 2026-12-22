@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import com.becommconcept.phototech.domain.FaceClusterer
 import com.becommconcept.phototech.model.Face
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
@@ -53,20 +54,29 @@ class FaceAnalyzer(private val context: Context) {
         list.mapIndexed { i, (e, eyes) -> Face(photoId, i, thumbFile(photoId, i).toURI().toString(), e, eyes) }
     }
 
-    suspend fun analyze(photoId: Long, modified: Long, bitmap: Bitmap): List<Face> {
-        val detected = runCatching { detector.process(InputImage.fromBitmap(bitmap, 0)).await() }.getOrDefault(emptyList())
+    /** [images] : la photo, ou plusieurs images d'une même vidéo ; une personne vue sur plusieurs images n'est gardée qu'une fois. */
+    suspend fun analyze(photoId: Long, modified: Long, images: List<Bitmap>): List<Face> {
         val faces = ArrayList<Face>()
+        images.forEach { detect(photoId, it, faces, video = images.size > 1) }
+        cache.put(photoId, modified, faces.map { it.embedding to it.eyesClosed })
+        return faces
+    }
+
+    private suspend fun detect(photoId: Long, bitmap: Bitmap, faces: MutableList<Face>, video: Boolean) {
+        val detected = runCatching { detector.process(InputImage.fromBitmap(bitmap, 0)).await() }.getOrDefault(emptyList())
         detected
             .filter { it.boundingBox.width() >= 48 && it.boundingBox.height() >= 48 }
-            .take(12)
-            .forEachIndexed { i, f ->
+            .take(MAX_FACES - faces.size)
+            .forEach { f ->
                 val crop = alignedCrop(bitmap, f.boundingBox.exactCenterX(), f.boundingBox.exactCenterY(),
-                    max(f.boundingBox.width(), f.boundingBox.height()).toFloat(), f.headEulerAngleZ) ?: return@forEachIndexed
+                    max(f.boundingBox.width(), f.boundingBox.height()).toFloat(), f.headEulerAngleZ) ?: return@forEach
                 val emb = runCatching { embed(crop) }.getOrNull()
                 val l = f.leftEyeOpenProbability
                 val r = f.rightEyeOpenProbability
-                val eyes = if (l == null || r == null) null else (l < 0.35f && r < 0.35f)
-                if (emb != null) {
+                // Un clignement pendant une vidéo ne veut rien dire.
+                val eyes = if (video || l == null || r == null) null else (l < 0.35f && r < 0.35f)
+                if (emb != null && !(video && faces.any { similarity(it.embedding, emb) > FaceClusterer.THRESHOLD })) {
+                    val i = faces.size
                     val thumb = Bitmap.createScaledBitmap(crop, 128, 128, true)
                     runCatching { thumbFile(photoId, i).outputStream().use { thumb.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
                     if (thumb !== crop) thumb.recycle()
@@ -74,8 +84,12 @@ class FaceAnalyzer(private val context: Context) {
                 }
                 crop.recycle()
             }
-        cache.put(photoId, modified, faces.map { it.embedding to it.eyesClosed })
-        return faces
+    }
+
+    private fun similarity(a: ByteArray, b: ByteArray): Float {
+        var s = 0f
+        for (i in a.indices) s += a[i] * b[i]
+        return s / (127f * 127f)
     }
 
     fun save() = cache.save()
@@ -116,6 +130,10 @@ class FaceAnalyzer(private val context: Context) {
         for (x in v) n += x * x
         val inv = if (n > 0) 1f / sqrt(n) else 0f
         return ByteArray(512) { (v[it] * inv * 127f).roundToInt().coerceIn(-127, 127).toByte() }
+    }
+
+    private companion object {
+        const val MAX_FACES = 12
     }
 }
 

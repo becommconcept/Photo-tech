@@ -21,11 +21,17 @@ Cette clé est publique ; il faudra une vraie clé secrète avant une publicatio
 | `shared/src/commonMain` | Écrans (Compose Multiplatform), logique de tri, détection des doublons. Réutilisable pour Windows, iPhone et Mac. |
 | `androidApp` | Partie propre à Android : lecture de la galerie (MediaStore), corbeille système, permissions, rappels (WorkManager). |
 
+## Vidéos
+
+Les vidéos suivent les mêmes règles que les photos : tri, tags, albums, doublons, recherche, carte, souvenirs, coffre.
+L'analyse porte sur trois images par vidéo. Les filtres (`FilterEffect`) reprennent en OpenGL les calculs de `FilterEngine` :
+modifier l'un oblige à modifier l'autre. Au partage, `Mp4Location` efface la position GPS sans réencoder.
+
 ## Coffre privé
 
-Les photos du coffre sont chiffrées (AES-256-GCM) dans les fichiers internes de l'application. La clé est protégée
+Les photos et les vidéos du coffre sont chiffrées (AES-256-GCM) dans les fichiers internes de l'application. La clé est protégée
 par le code de l'utilisateur et par le Keystore du téléphone : sans le code (ou l'empreinte), rien n'est récupérable,
-et désinstaller l'application efface le coffre.
+et désinstaller l'application efface le coffre. Une vidéo du coffre est déchiffrée par blocs en mémoire pendant la lecture, jamais sur le disque.
 
 ## Construire en local
 

@@ -99,7 +99,7 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
             query.isBlank() && date == null -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Text(
                     "Tapez un tag, un lieu, un objet (plage, chien…), un mot écrit sur la photo, une année, " +
-                        "un mois ou un dossier. Plusieurs mots se combinent, par exemple « plage 2025 ».",
+                        "un mois ou un dossier. Ajoutez « vidéo » pour ne voir que les vidéos. Plusieurs mots se combinent, par exemple « plage 2025 ».",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -128,7 +128,7 @@ fun SearchScreen(controller: AppController, modifier: Modifier) {
                     TagBrowser(stats, onPick = { query = it }, modifier = Modifier.padding(bottom = 24.dp))
                 }
             }
-            results.isEmpty() -> EmptyState("Aucun résultat", "Aucune photo ne correspond à cette recherche.")
+            results.isEmpty() -> EmptyState("Aucun résultat", "Aucune photo ou vidéo ne correspond à cette recherche.")
             else -> {
                 Text(
                     Format.count(results.size, "résultat"),
@@ -174,6 +174,7 @@ private fun search(
             append(p.folder.lowercase()).append(' ')
             append(p.name.lowercase()).append(' ')
             p.messagingSource?.let { append(it.lowercase()).append(' ') }
+            append(if (p.isVideo) "vidéo vidéos video videos film films " else "photo photos ")
             if (p.isScreenshot) append("capture screenshot ")
         }
         words.all { it in haystack }

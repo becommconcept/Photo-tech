@@ -39,15 +39,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.FilledIconButton
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.ui.AlbumPickerDialog
 import com.becommconcept.phototech.ui.EmptyState
+import com.becommconcept.phototech.ui.PlayableVideo
 import com.becommconcept.phototech.ui.ShareSheet
 import com.becommconcept.phototech.ui.TagDialog
+import com.becommconcept.phototech.ui.VideoSource
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,6 +62,8 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
     var tagging by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var filing by remember { mutableStateOf(false) }
+    /** Vidéo en cours de lecture : ses commandes prennent la place des tags. */
+    var playing by remember { mutableStateOf<Long?>(null) }
     val tags by controller.tagStore.tags.collectAsState()
     val current = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
 
@@ -77,12 +78,12 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (item.isVideo) {
-                    FilledIconButton(
-                        onClick = { controller.platform.openMedia(item) },
-                        modifier = Modifier.size(72.dp),
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Lire la vidéo", modifier = Modifier.size(40.dp))
-                    }
+                    PlayableVideo(
+                        VideoSource.Gallery(item.uri),
+                        active = pager.settledPage == page,
+                        onFallback = { controller.platform.openMedia(item) },
+                        onPlaying = { on -> playing = if (on) item.id else null },
+                    )
                 }
             }
         }
@@ -115,7 +116,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
             )
         }
         val currentTags = tags[current.id].orEmpty().sorted()
-        if (currentTags.isNotEmpty()) {
+        if (currentTags.isNotEmpty() && playing != current.id) {
             FlowRow(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().safeDrawingPadding()
                     .background(Color.Black.copy(alpha = 0.4f)).padding(8.dp),

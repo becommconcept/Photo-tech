@@ -69,10 +69,25 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             }
         }
 
+        val videoAccess by controller.videoAccess.collectAsState()
+        if (!videoAccess) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Vidéos non affichées", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Photo-tech a accès à vos photos mais pas à vos vidéos, souvent les fichiers les plus lourds. " +
+                            "Dans Autorisations, choisissez « Photos et vidéos », puis « Toujours tout autoriser ».",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = controller.platform::openAppSettings) { Text("Ouvrir les réglages") }
+                }
+            }
+        }
+
         InfoCard(
             title = "Espace récupérable",
             value = Format.bytes(reclaimable),
-            detail = Format.count(state.photos.size, "photo") + " · " + Format.bytes(state.totalBytes) + " au total",
+            detail = Format.media(state.photos) + " · " + Format.bytes(state.totalBytes) + " au total",
             highlight = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -120,7 +135,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             InfoCard(
                 "Messageries",
                 Format.bytes(messagingBytes),
-                Format.count(messaging.size, "image"),
+                Format.count(messaging.size, "fichier"),
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.MESSAGING)) },
             )
@@ -132,7 +147,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             InfoCard(
                 CleanupKind.FAILED.title,
                 Format.bytes(failed.sumOf { it.first.sizeBytes }),
-                Format.count(failed.size, "photo") + " à vérifier",
+                Format.media(failed.map { it.first }) + " à vérifier",
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.FAILED)) },
             )
@@ -181,7 +196,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
         InfoCard(
             "Coffre privé",
             if (vaultStatus == VaultStatus.NOT_CREATED) "À créer" else "Verrouillé",
-            "Papiers d'identité et photos sensibles, chiffrés",
+            "Papiers d'identité, photos et vidéos sensibles, chiffrés",
             Modifier.fillMaxWidth(),
             onClick = { controller.navigator.push(Screen.Vault) },
         )

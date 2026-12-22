@@ -55,6 +55,9 @@ import com.becommconcept.phototech.ui.TagDialog
 import com.becommconcept.phototech.ui.TagFilter
 import com.becommconcept.phototech.ui.TagFilterBar
 import com.becommconcept.phototech.ui.filterByTag
+import com.becommconcept.phototech.ui.MediaFilter
+import com.becommconcept.phototech.ui.MediaFilterChips
+import com.becommconcept.phototech.ui.filterByMedia
 
 /**
  * Grille de photos avec filtre par tag et sélection multiple.
@@ -72,7 +75,8 @@ fun SelectableGrid(
 ) {
     val tags by controller.tagStore.tags.collectAsState()
     var filter by remember { mutableStateOf<TagFilter>(TagFilter.All) }
-    val shown = remember(photos, tags, filter) { photos.filterByTag(filter, tags) }
+    var media by remember { mutableStateOf(MediaFilter.ALL) }
+    val shown = remember(photos, tags, filter, media) { photos.filterByMedia(media).filterByTag(filter, tags) }
     var selected by remember(photos) { mutableStateOf(emptySet<Long>()) }
     var tagging by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -85,7 +89,10 @@ fun SelectableGrid(
 
     Box(modifier.fillMaxSize().onGloballyPositioned { drag.container = it }) {
     Column(Modifier.fillMaxSize()) {
-        TagFilterBar(controller, filter, { filter = it; selected = emptySet() }, Modifier.padding(vertical = 4.dp)) {
+        TagFilterBar(
+            controller, filter, { filter = it; selected = emptySet() }, Modifier.padding(vertical = 4.dp),
+            leading = { MediaFilterChips(photos, media) { media = it; selected = emptySet() } },
+        ) {
             if (shown.isNotEmpty() && (sortMode || selected.isNotEmpty())) {
                 TextButton(onClick = {
                     selected = if (selection.size == shown.size) emptySet() else shown.map { it.id }.toSet()
@@ -94,8 +101,8 @@ fun SelectableGrid(
         }
         if (shown.isEmpty()) {
             EmptyState(
-                "Aucune photo",
-                if (filter == TagFilter.All) "Rien à afficher ici." else "Aucune photo ne correspond à ce filtre.",
+                "Rien à afficher",
+                if (filter == TagFilter.All && media == MediaFilter.ALL) "Il n'y a rien ici pour l'instant." else "Rien ne correspond à ce filtre.",
                 Modifier.weight(1f),
             )
         } else {
