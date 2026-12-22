@@ -30,12 +30,14 @@ import kotlin.math.sqrt
  */
 class FaceAnalyzer(private val context: Context) {
     private val thumbDir = File(context.filesDir, "faces").apply { mkdirs() }
-    private val cache = FaceCache(File(context.filesDir, "faces.bin"))
+    // faces2.bin : ajoute l'état des yeux ; l'ancien fichier (sans yeux) est abandonné.
+    private val cache = FaceCache(File(context.filesDir, "faces2.bin")).also { File(context.filesDir, "faces.bin").delete() }
     private val detector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setMinFaceSize(0.08f)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .build(),
         )
     }
@@ -47,8 +49,8 @@ class FaceAnalyzer(private val context: Context) {
     }
 
     /** Visages en cache pour cette photo, ou null s'il faut l'analyser. */
-    fun cached(photoId: Long, modified: Long): List<Face>? = cache.get(photoId, modified)?.let { embs ->
-        embs.mapIndexed { i, e -> Face(photoId, i, thumbFile(photoId, i).toURI().toString(), e) }
+    fun cached(photoId: Long, modified: Long): List<Face>? = cache.get(photoId, modified)?.let { list ->
+        list.mapIndexed { i, (e, eyes) -> Face(photoId, i, thumbFile(photoId, i).toURI().toString(), e, eyes) }
     }
 
     suspend fun analyze(photoId: Long, modified: Long, bitmap: Bitmap): List<Face> {
@@ -61,15 +63,18 @@ class FaceAnalyzer(private val context: Context) {
                 val crop = alignedCrop(bitmap, f.boundingBox.exactCenterX(), f.boundingBox.exactCenterY(),
                     max(f.boundingBox.width(), f.boundingBox.height()).toFloat(), f.headEulerAngleZ) ?: return@forEachIndexed
                 val emb = runCatching { embed(crop) }.getOrNull()
+                val l = f.leftEyeOpenProbability
+                val r = f.rightEyeOpenProbability
+                val eyes = if (l == null || r == null) null else (l < 0.35f && r < 0.35f)
                 if (emb != null) {
                     val thumb = Bitmap.createScaledBitmap(crop, 128, 128, true)
                     runCatching { thumbFile(photoId, i).outputStream().use { thumb.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
                     if (thumb !== crop) thumb.recycle()
-                    faces += Face(photoId, i, thumbFile(photoId, i).toURI().toString(), emb)
+                    faces += Face(photoId, i, thumbFile(photoId, i).toURI().toString(), emb, eyes)
                 }
                 crop.recycle()
             }
-        cache.put(photoId, modified, faces.map { it.embedding })
+        cache.put(photoId, modified, faces.map { it.embedding to it.eyesClosed })
         return faces
     }
 
@@ -115,9 +120,12 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont 
     addOnFailureListener { cont.resumeWith(Result.failure(it)) }
 }
 
-/** Empreintes des visages par photo, dans un fichier binaire : id, date de modif, nombre, puis 512 octets par visage. */
+/**
+ * Empreintes des visages par photo, dans un fichier binaire : id, date de modif, nombre,
+ * puis pour chaque visage 512 octets et l'état des yeux (0 ouverts, 1 fermés, 2 inconnu).
+ */
 private class FaceCache(private val file: File) {
-    private val entries = HashMap<Long, Pair<Long, List<ByteArray>>>()
+    private val entries = HashMap<Long, Pair<Long, List<Pair<ByteArray, Boolean?>>>>()
     private var loaded = false
     private var dirty = false
 
@@ -132,7 +140,11 @@ private class FaceCache(private val file: File) {
                     val id = inp.readLong()
                     val modified = inp.readLong()
                     val count = inp.readInt()
-                    val list = List(count) { ByteArray(512).also { b -> inp.readFully(b) } }
+                    val list = List(count) {
+                        val b = ByteArray(512).also { inp.readFully(it) }
+                        val eyes = when (inp.readByte().toInt()) { 0 -> false; 1 -> true; else -> null }
+                        b to eyes
+                    }
                     entries[id] = modified to list
                 }
             }
@@ -140,14 +152,14 @@ private class FaceCache(private val file: File) {
     }
 
     @Synchronized
-    fun get(id: Long, modified: Long): List<ByteArray>? {
+    fun get(id: Long, modified: Long): List<Pair<ByteArray, Boolean?>>? {
         ensureLoaded()
         val (m, list) = entries[id] ?: return null
         return list.takeIf { m == modified }
     }
 
     @Synchronized
-    fun put(id: Long, modified: Long, list: List<ByteArray>) {
+    fun put(id: Long, modified: Long, list: List<Pair<ByteArray, Boolean?>>) {
         ensureLoaded()
         entries[id] = modified to list
         dirty = true
@@ -162,7 +174,10 @@ private class FaceCache(private val file: File) {
                 out.writeLong(id)
                 out.writeLong(pair.first)
                 out.writeInt(pair.second.size)
-                pair.second.forEach { out.write(it) }
+                pair.second.forEach { (emb, eyes) ->
+                    out.write(emb)
+                    out.writeByte(when (eyes) { false -> 0; true -> 1; null -> 2 })
+                }
             }
         }
         tmp.renameTo(file)

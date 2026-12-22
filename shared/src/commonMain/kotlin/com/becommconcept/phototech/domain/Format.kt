@@ -35,6 +35,15 @@ object Format {
         return if (dec == 0L) "$whole" else "$whole,$dec"
     }
 
+    /** Durée d'une vidéo : « 0:42 » ou « 1:02:05 ». */
+    fun duration(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val sec = (total % 60).toString().padStart(2, '0')
+        return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$sec" else "$m:$sec"
+    }
+
     fun count(n: Int, singular: String, plural: String = singular + "s"): String =
         "$n " + if (n > 1) plural else singular
 }

@@ -66,6 +66,15 @@ fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifi
             emptyBody = "Les images reçues par WhatsApp, Telegram, Messenger ou Signal apparaîtront ici.",
             modifier = modifier,
         )
+        CleanupKind.HEAVY_VIDEOS -> GridCleanup(
+            controller,
+            photos = controller.heavyVideos(state),
+            preselectAll = false,
+            emptyTitle = "Aucune vidéo lourde",
+            emptyBody = "Les vidéos de plus de 50 Mo apparaîtront ici, les plus lourdes d'abord.",
+            modifier = modifier,
+            showSize = true,
+        )
     }
 }
 
@@ -150,6 +159,7 @@ private fun GridCleanup(
     emptyTitle: String,
     emptyBody: String,
     modifier: Modifier,
+    showSize: Boolean = false,
 ) {
     var selected by remember(photos) { mutableStateOf(if (preselectAll) photos.map { it.id }.toSet() else emptySet()) }
     if (photos.isEmpty()) {
@@ -162,7 +172,7 @@ private fun GridCleanup(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                Format.count(photos.size, "image") + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
+                Format.count(photos.size, if (showSize) "vidéo" else "image") + " · " + Format.bytes(photos.sumOf { it.sizeBytes }),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -174,6 +184,7 @@ private fun GridCleanup(
             photos,
             modifier = Modifier.weight(1f),
             selected = selected,
+            badge = if (showSize) { p -> Format.bytes(p.sizeBytes) } else null,
             onClick = { _, p -> selected = if (p.id in selected) selected - p.id else selected + p.id },
             onLongClick = { p -> openViewer(controller, photos, p) },
         )

@@ -17,7 +17,10 @@ data class PhotoInsight(
     val text: String = "",
     /** Visages détectés. */
     val faces: List<Face> = emptyList(),
-)
+) {
+    /** Nombre de visages aux yeux fermés. */
+    val closedEyes: Int get() = faces.count { it.eyesClosed == true }
+}
 
 enum class SuggestionKind(val label: String) {
     PLACE("Lieu"),

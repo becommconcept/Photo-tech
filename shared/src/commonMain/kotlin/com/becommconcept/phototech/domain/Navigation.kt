@@ -11,6 +11,7 @@ enum class CleanupKind(val title: String) {
     SIMILAR("Photos similaires"),
     SCREENSHOTS("Captures d'écran"),
     MESSAGING("Images de messageries"),
+    HEAVY_VIDEOS("Vidéos lourdes"),
 }
 
 sealed interface Screen {

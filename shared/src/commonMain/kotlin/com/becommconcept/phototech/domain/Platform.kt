@@ -85,4 +85,7 @@ interface PlatformActions {
      * [reduced] : envoie une version allégée (2048 px de côté au plus).
      */
     suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean)
+
+    /** Ouvre la photo ou la vidéo dans l'application du système (lecteur vidéo par exemple). */
+    fun openMedia(photo: Photo)
 }

@@ -118,7 +118,7 @@ class AppController(
         // 2. Photos similaires : empreinte visuelle de chaque photo.
         val visual = HashMap<Photo, Long>()
         for (p in photos) {
-            library.perceptualHash(p)?.let { visual[p] = it }
+            if (!p.isVideo) library.perceptualHash(p)?.let { visual[p] = it }
             done++
             if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
         }
@@ -140,7 +140,15 @@ class AppController(
             if (i % 500 == 499) runCatching { library.saveHashCache() }
         }
         runCatching { library.saveHashCache() }
-        _state.update { it.copy(insights = HashMap(insights), insightProgress = null) }
+        _state.update { s ->
+            val eyes: (Photo) -> Int? = { p -> insights[p.id]?.closedEyes }
+            s.copy(
+                insights = HashMap(insights),
+                insightProgress = null,
+                exactGroups = DuplicateFinder.rekey(s.exactGroups, eyes),
+                similarGroups = DuplicateFinder.rekey(s.similarGroups, eyes),
+            )
+        }
         recomputePeople()
     }
 
@@ -229,6 +237,10 @@ class AppController(
 
     fun messagingImages(state: LibraryState = _state.value): List<Photo> =
         state.photos.filter { it.messagingSource != null }
+
+    /** Vidéos de plus de [HEAVY_VIDEO_BYTES], les plus lourdes d'abord. */
+    fun heavyVideos(state: LibraryState = _state.value): List<Photo> =
+        state.photos.filter { it.isVideo && it.sizeBytes >= HEAVY_VIDEO_BYTES }.sortedByDescending { it.sizeBytes }
 
     // ---- Suppression ----
 
@@ -407,5 +419,6 @@ class AppController(
         fun normalizeTag(raw: String): String = raw.trim().replace(Regex("\\s+"), " ").lowercase()
 
         const val DAY_MS = 24L * 60 * 60 * 1000
+        const val HEAVY_VIDEO_BYTES = 50L * 1024 * 1024
     }
 }

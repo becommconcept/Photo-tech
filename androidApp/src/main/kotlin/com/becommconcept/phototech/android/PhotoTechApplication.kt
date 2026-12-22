@@ -1,9 +1,13 @@
 package com.becommconcept.phototech.android
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.video.VideoFrameDecoder
 import com.becommconcept.phototech.domain.AppController
 
-class PhotoTechApplication : Application() {
+class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
     lateinit var mediaRequester: MediaRequester
         private set
     lateinit var platform: AndroidPlatform
@@ -25,4 +29,10 @@ class PhotoTechApplication : Application() {
         )
         Reminders.createChannel(this)
     }
+
+    /** Chargeur d'images commun, capable d'afficher une image de chaque vidéo. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(VideoFrameDecoder.Factory()) }
+            .build()
 }

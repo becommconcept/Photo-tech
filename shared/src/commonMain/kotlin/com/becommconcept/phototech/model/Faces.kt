@@ -7,6 +7,8 @@ class Face(
     /** Vignette du visage (fichier local). */
     val thumbUri: String,
     val embedding: ByteArray,
+    /** Yeux fermés (true), ouverts (false) ou inconnu (null). */
+    val eyesClosed: Boolean? = null,
 ) {
     val key: String get() = "$photoId:$index"
 }

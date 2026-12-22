@@ -53,6 +53,16 @@ class AndroidPlatform(private val context: Context) : PlatformActions {
     override suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean) =
         sharer.share(photos, removeLocation, reduced)
 
+    override fun openMedia(photo: Photo) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(Uri.parse(photo.uri), photo.mimeType.ifEmpty { "video/*" })
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
     override fun applyReminders(settings: AppSettings) {
         Reminders.schedule(context, settings.reminder)
         if (settings.reminder.days > 0) notificationRequester?.invoke()

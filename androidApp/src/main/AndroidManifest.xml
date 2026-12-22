@@ -4,6 +4,7 @@
 
     <!-- Lecture des photos : Android 13 et plus -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- Accès partiel choisi par l'utilisateur : Android 14 et plus -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- Lecture des photos : Android 11 et 12 -->

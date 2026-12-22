@@ -28,8 +28,12 @@ class Sharer(private val context: Context) {
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
         }
-        intent.type = if (photos.all { it.mimeType == photos[0].mimeType } && photos[0].mimeType.isNotEmpty() && !reduced)
-            photos[0].mimeType else "image/*"
+        intent.type = when {
+            photos.all { it.mimeType == photos[0].mimeType } && photos[0].mimeType.isNotEmpty() && !reduced -> photos[0].mimeType
+            photos.all { it.isVideo } -> "video/*"
+            photos.any { it.isVideo } -> "*/*"
+            else -> "image/*"
+        }
         intent.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val chooser = Intent.createChooser(intent, "Partager avec")
@@ -39,7 +43,8 @@ class Sharer(private val context: Context) {
 
     private fun prepare(photo: Photo, index: Int, removeLocation: Boolean, reduced: Boolean): Uri {
         val source = Uri.parse(photo.uri)
-        if (!removeLocation && !reduced) return source
+        // Les vidéos partent telles quelles (pas de ré-encodage sur le téléphone).
+        if (photo.isVideo || (!removeLocation && !reduced)) return source
 
         val base = photo.name.substringBeforeLast('.').ifEmpty { "photo" }.take(60)
         if (reduced || photo.mimeType != "image/jpeg") {

@@ -45,6 +45,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
     val messaging = controller.messagingImages(state)
     val screenshotsBytes = screenshots.sumOf { it.sizeBytes }
     val messagingBytes = messaging.sumOf { it.sizeBytes }
+    val heavyVideos = controller.heavyVideos(state)
     val reclaimable = exactBytes + similarBytes + screenshotsBytes
 
     Column(
@@ -109,6 +110,18 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
                 Format.count(messaging.size, "image"),
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.MESSAGING)) },
+            )
+        }
+
+        val videos = state.photos.filter { it.isVideo }
+        if (videos.isNotEmpty()) {
+            InfoCard(
+                CleanupKind.HEAVY_VIDEOS.title,
+                Format.bytes(heavyVideos.sumOf { it.sizeBytes }),
+                Format.count(heavyVideos.size, "vidéo") + " de plus de 50 Mo · " +
+                    Format.bytes(videos.sumOf { it.sizeBytes }) + " de vidéos au total",
+                Modifier.fillMaxWidth(),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.HEAVY_VIDEOS)) },
             )
         }
 

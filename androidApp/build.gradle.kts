@@ -83,5 +83,7 @@ dependencies {
     implementation(libs.osmdroid)
     implementation(libs.mlkit.faces)
     implementation(libs.litert)
+    implementation(libs.coil.video)
+    implementation(libs.coil.core)
     implementation(libs.kotlinx.coroutines.android)
 }
