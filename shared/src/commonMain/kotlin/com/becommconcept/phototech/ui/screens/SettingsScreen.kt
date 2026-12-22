@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -149,6 +150,18 @@ fun SettingsScreen(controller: AppController, modifier: Modifier) {
 
         SectionTitle("Tri rapide")
         OutlinedButton(onClick = controller::resetReviewed) { Text("Revoir toutes les photos depuis le début") }
+
+        SectionTitle("Sauvegarde")
+        Text(
+            "Enregistrez vos tags, albums et règles dans un fichier (sur le téléphone, Drive…) " +
+                "pour les retrouver après une réinstallation ou sur un autre téléphone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = controller::exportBackup) { Text("Exporter") }
+            OutlinedButton(onClick = controller::importBackup) { Text("Importer") }
+        }
 
         SectionTitle("À propos")
         Text(

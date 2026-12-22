@@ -57,6 +57,29 @@ class AndroidPlatform(private val context: Context) : PlatformActions {
     override fun shareTargets(preferDrive: Boolean): List<ShareTarget> =
         runCatching { sharer.targets(preferDrive) }.getOrDefault(emptyList())
 
+    /** Branchés par MainActivity : choix d'un fichier à créer ou à ouvrir. */
+    var exportRequester: ((String, (Uri?) -> Unit) -> Unit)? = null
+    var importRequester: (((Uri?) -> Unit) -> Unit)? = null
+
+    override fun exportText(suggestedName: String, content: String, onDone: (Boolean) -> Unit) {
+        val req = exportRequester ?: return onDone(false)
+        req(suggestedName) { uri ->
+            val ok = uri != null && runCatching {
+                context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(content.toByteArray()) }
+            }.isSuccess
+            onDone(ok)
+        }
+    }
+
+    override fun importText(onResult: (String?) -> Unit) {
+        val req = importRequester ?: return onResult(null)
+        req { uri ->
+            onResult(uri?.let { u ->
+                runCatching { context.contentResolver.openInputStream(u)!!.use { it.readBytes().decodeToString() } }.getOrNull()
+            })
+        }
+    }
+
     override fun openMedia(photo: Photo) {
         runCatching {
             context.startActivity(

@@ -31,6 +31,18 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private var fileCallback: ((android.net.Uri?) -> Unit)? = null
+    private val createFileLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            fileCallback?.invoke(uri)
+            fileCallback = null
+        }
+    private val openFileLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            fileCallback?.invoke(uri)
+            fileCallback = null
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -38,6 +50,8 @@ class MainActivity : ComponentActivity() {
         app.mediaRequester.attach(this)
         app.platform.photoAccessRequester = ::requestPhotoAccess
         app.platform.notificationRequester = ::requestNotifications
+        app.platform.exportRequester = { name, cb -> fileCallback = cb; createFileLauncher.launch(name) }
+        app.platform.importRequester = { cb -> fileCallback = cb; openFileLauncher.launch(arrayOf("text/plain", "*/*")) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

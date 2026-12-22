@@ -35,6 +35,22 @@ object Format {
         return if (dec == 0L) "$whole" else "$whole,$dec"
     }
 
+    /** « 20261222 » à partir d'une date en millisecondes (calendrier grégorien, UTC). */
+    fun fileStamp(millis: Long): String {
+        var days = millis / 86_400_000L
+        // Algorithme de Howard Hinnant (jours depuis 1970 → date civile).
+        days += 719_468
+        val era = (if (days >= 0) days else days - 146_096) / 146_097
+        val doe = days - era * 146_097
+        val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val d = doy - (153 * mp + 2) / 5 + 1
+        val m = if (mp < 10) mp + 3 else mp - 9
+        val y = yoe + era * 400 + (if (m <= 2) 1 else 0)
+        return "$y" + m.toString().padStart(2, '0') + d.toString().padStart(2, '0')
+    }
+
     /** Durée d'une vidéo : « 0:42 » ou « 1:02:05 ». */
     fun duration(ms: Long): String {
         val total = ms / 1000

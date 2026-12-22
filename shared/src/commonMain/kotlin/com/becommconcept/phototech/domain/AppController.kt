@@ -453,6 +453,39 @@ class AppController(
         _state.update { it.copy(message = "Album « $name » supprimé (les photos sont conservées)") }
     }
 
+    // ---- Sauvegarde ----
+
+    fun exportBackup() {
+        val text = Backup.write(_state.value.photos, tagStore.tags.value, albumStore.albums.value, albumStore.rules.value)
+        val stamp = platform.nowMillis().let { Format.fileStamp(it) }
+        platform.exportText("photo-tech-sauvegarde-$stamp.txt", text) { ok ->
+            if (ok) _state.update { it.copy(message = "Tags et albums sauvegardés") }
+        }
+    }
+
+    fun importBackup() {
+        platform.importText { text ->
+            if (text == null) return@importText
+            val content = Backup.read(text, _state.value.photos)
+            if (content == null) {
+                _state.update { it.copy(message = "Ce fichier n'est pas une sauvegarde Photo-tech") }
+                return@importText
+            }
+            val byTag = HashMap<String, MutableList<Long>>()
+            content.tags.forEach { (id, set) -> set.forEach { byTag.getOrPut(it) { mutableListOf() } += id } }
+            byTag.forEach { (tag, ids) -> tagStore.add(ids, tag) }
+            content.albums.forEach { (name, ids) ->
+                albumStore.create(name)
+                albumStore.add(name, ids)
+            }
+            content.rules.forEach { (name, set) -> albumStore.setRule(name, albumStore.rules.value[name].orEmpty() + set) }
+            val missing = if (content.unmatched > 0) ", " + Format.count(content.unmatched, "photo introuvable", "photos introuvables") + " sur ce téléphone" else ""
+            _state.update {
+                it.copy(message = "Importé : " + Format.count(byTag.size, "tag") + ", " + Format.count(content.albums.size, "album") + missing)
+            }
+        }
+    }
+
     /** Statistiques par tag : nombre de photos et date de la photo la plus récente. */
     fun tagStats(tags: Map<Long, Set<String>>, photos: List<Photo>): List<TagStat> {
         val stats = HashMap<String, TagStat>()

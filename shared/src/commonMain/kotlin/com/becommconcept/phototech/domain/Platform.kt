@@ -99,6 +99,12 @@ interface PlatformActions {
      */
     fun shareTargets(preferDrive: Boolean): List<ShareTarget>
 
+    /** Enregistre un fichier texte là où l'utilisateur le choisit. [onDone] reçoit true si c'est fait. */
+    fun exportText(suggestedName: String, content: String, onDone: (Boolean) -> Unit)
+
+    /** Laisse l'utilisateur choisir un fichier texte et renvoie son contenu (null si annulé ou illisible). */
+    fun importText(onResult: (String?) -> Unit)
+
     /** Ouvre la photo ou la vidéo dans l'application du système (lecteur vidéo par exemple). */
     fun openMedia(photo: Photo)
 }
