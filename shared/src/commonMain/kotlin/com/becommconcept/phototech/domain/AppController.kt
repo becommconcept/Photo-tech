@@ -10,6 +10,8 @@ import com.becommconcept.phototech.model.TagSuggestion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +91,31 @@ class AppController(
         if (access != AccessState.NONE && (previous != access || !_state.value.loaded)) refresh()
     }
 
+    private var lastAnalysisMillis = 0L
+
+    /**
+     * Analyse en arrière-plan (appelée par le système, appli fermée) : attend l'analyse en cours,
+     * ou en lance une si la dernière date de plus de [maxAgeMillis].
+     */
+    suspend fun ensureAnalyzed(maxAgeMillis: Long = 6 * 60 * 60 * 1000L) {
+        if (_access.value == AccessState.NONE) _access.value = AccessState.FULL
+        val running = loadJob?.takeIf { it.isActive }
+        when {
+            running != null -> running.join()
+            !_state.value.loaded || platform.nowMillis() - lastAnalysisMillis > maxAgeMillis -> {
+                refresh()
+                loadJob?.join()
+            }
+        }
+    }
+
+    /** Arrête l'analyse (fin du temps accordé par le système) ; les résultats déjà calculés sont gardés. */
+    fun stopAnalysis() {
+        loadJob?.cancel()
+    }
+
+    val analysisRunning: Boolean get() = loadJob?.isActive == true
+
     fun refresh() {
         loadJob?.cancel()
         loadJob = scope.launch {
@@ -97,7 +124,12 @@ class AppController(
             _state.update {
                 it.copy(loading = false, loaded = true, photos = photos, analysisProgress = 0f)
             }
-            analyze(photos)
+            try {
+                analyze(photos)
+                lastAnalysisMillis = platform.nowMillis()
+            } finally {
+                withContext(NonCancellable) { runCatching { library.saveHashCache() } }
+            }
         }
     }
 
@@ -110,6 +142,7 @@ class AppController(
         for (p in candidates) {
             library.contentHash(p)?.let { exactHashes[p] = it }
             done++
+            if (done % 500 == 0) runCatching { library.saveHashCache() }
             if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
         }
         val exact = DuplicateFinder.exactGroups(exactHashes)
@@ -120,6 +153,7 @@ class AppController(
         for (p in photos) {
             if (!p.isVideo) library.perceptualHash(p)?.let { visual[p] = it }
             done++
+            if (done % 500 == 0) runCatching { library.saveHashCache() }
             if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
         }
         runCatching { library.saveHashCache() }

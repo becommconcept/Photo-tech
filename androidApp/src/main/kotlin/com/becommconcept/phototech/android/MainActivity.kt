@@ -79,6 +79,12 @@ class MainActivity : ComponentActivity() {
         Reminders.markOpened(this)
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Analyse pas finie : elle continuera appli fermée.
+        if (app.controller.analysisRunning) AnalysisWorker.scheduleSoon(this)
+    }
+
     override fun onDestroy() {
         if (app.platform.photoAccessRequester == ::requestPhotoAccess) app.platform.photoAccessRequester = null
         app.mediaRequester.detach()

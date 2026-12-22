@@ -28,6 +28,7 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
             platform = platform,
         )
         Reminders.createChannel(this)
+        AnalysisWorker.schedulePeriodic(this)
     }
 
     /** Chargeur d'images commun, capable d'afficher une image de chaque vidéo. */
