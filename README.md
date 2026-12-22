@@ -27,6 +27,11 @@ Les vidéos suivent les mêmes règles que les photos : tri, tags, albums, doubl
 L'analyse porte sur trois images par vidéo. Les filtres (`FilterEffect`) reprennent en OpenGL les calculs de `FilterEngine` :
 modifier l'un oblige à modifier l'autre. Au partage, `Mp4Location` efface la position GPS sans réencoder.
 
+## Informations
+
+Le bouton « Informations » d'une photo ou d'une vidéo ouverte lit ses métadonnées à la demande (`DetailsReader`) : heure, lieu,
+appareil, réglages, codec. Une information absente du fichier n'est pas affichée.
+
 ## Coffre privé
 
 Les photos et les vidéos du coffre sont chiffrées (AES-256-GCM) dans les fichiers internes de l'application. La clé est protégée

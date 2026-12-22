@@ -2,6 +2,7 @@ package com.becommconcept.phototech.domain
 
 import com.becommconcept.phototech.model.AppSettings
 import com.becommconcept.phototech.model.Day
+import com.becommconcept.phototech.model.MediaDetails
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
 import com.becommconcept.phototech.model.PhotoQuality
@@ -28,6 +29,9 @@ interface PhotoLibrary {
      * Les résultats sont mis en cache ; renvoie null si la photo est illisible.
      */
     suspend fun insight(photo: Photo): PhotoInsight?
+
+    /** Métadonnées détaillées (heure, lieu, appareil, réglages, codec), lues dans le fichier à la demande. */
+    suspend fun details(photo: Photo): MediaDetails
 
     /** Netteté et luminosité de la photo, ou null si elle est illisible. */
     suspend fun quality(photo: Photo): PhotoQuality?

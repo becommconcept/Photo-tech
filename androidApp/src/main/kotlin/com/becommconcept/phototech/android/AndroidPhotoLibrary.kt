@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.util.Size
 import com.becommconcept.phototech.domain.DuplicateFinder
 import com.becommconcept.phototech.domain.PhotoLibrary
+import com.becommconcept.phototech.model.MediaDetails
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
 import com.becommconcept.phototech.model.PhotoQuality
@@ -34,6 +35,7 @@ class AndroidPhotoLibrary(
     private val analyzer = InsightAnalyzer(context)
     private val qualityAnalyzer = QualityAnalyzer(context)
     private val videoFrames = VideoFrames(context)
+    private val detailsReader = DetailsReader(context)
     private val signatures = SignatureCache(File(context.filesDir, "videos.tsv"))
 
     override suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = false) }
@@ -163,6 +165,11 @@ class AndroidPhotoLibrary(
 
     override suspend fun insight(photo: Photo): PhotoInsight? = withContext(Dispatchers.IO) {
         runCatching { analyzer.analyze(photo, uriOf(photo)) }.getOrNull()
+    }
+
+    override suspend fun details(photo: Photo): MediaDetails = withContext(Dispatchers.IO) {
+        val details = detailsReader.read(photo, uriOf(photo))
+        details.copy(place = details.location?.let(analyzer::placeOf))
     }
 
     override suspend fun quality(photo: Photo): PhotoQuality? = withContext(Dispatchers.IO) {

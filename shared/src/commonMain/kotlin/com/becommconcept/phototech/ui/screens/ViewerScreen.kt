@@ -2,6 +2,7 @@ package com.becommconcept.phototech.ui.screens
 
 import com.becommconcept.phototech.ui.MoreMenu
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,6 +44,7 @@ import coil3.compose.AsyncImage
 import com.becommconcept.phototech.domain.AppController
 import com.becommconcept.phototech.domain.Format
 import com.becommconcept.phototech.ui.AlbumPickerDialog
+import com.becommconcept.phototech.ui.DetailsSheet
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.PlayableVideo
 import com.becommconcept.phototech.ui.ShareSheet
@@ -61,6 +64,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
     var confirm by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var informing by remember { mutableStateOf(false) }
     var filing by remember { mutableStateOf(false) }
     /** Vidéo en cours de lecture : ses commandes prennent la place des tags. */
     var playing by remember { mutableStateOf<Long?>(null) }
@@ -94,6 +98,9 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
+                IconButton(onClick = { informing = true }) {
+                    Icon(Icons.Filled.Info, contentDescription = "Informations", tint = Color.White)
+                }
                 IconButton(onClick = { sharing = true }) {
                     Icon(Icons.Filled.Share, contentDescription = "Partager", tint = Color.White)
                 }
@@ -102,18 +109,20 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                 }
                 MoreMenu(controller, listOf(current), tint = Color.White, onAlbum = { filing = true })
             }
-            Text(
-                Format.date(current.day, current.month, current.year),
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Text(
-                (if (current.isVideo && current.durationMs > 0) Format.duration(current.durationMs) + " · " else "") +
-                    "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
-                color = Color.White.copy(alpha = 0.75f),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            )
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Voir les informations") { informing = true }) {
+                Text(
+                    Format.date(current.day, current.month, current.year),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Text(
+                    (if (current.isVideo && current.durationMs > 0) Format.duration(current.durationMs) + " · " else "") +
+                        "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+            }
         }
         val currentTags = tags[current.id].orEmpty().sorted()
         if (currentTags.isNotEmpty() && playing != current.id) {
@@ -136,6 +145,7 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
         }
     }
     if (filing) AlbumPickerDialog(controller, listOf(current), onDismiss = { filing = false })
+    if (informing) DetailsSheet(controller, current, onDismiss = { informing = false })
     if (sharing) ShareSheet(controller, listOf(current), onDismiss = { sharing = false })
     if (tagging) {
         TagDialog(

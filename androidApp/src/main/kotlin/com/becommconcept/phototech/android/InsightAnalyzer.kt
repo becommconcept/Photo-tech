@@ -107,7 +107,7 @@ class InsightAnalyzer(private val context: Context) {
             .replace(Regex("\\s+"), " ").trim().lowercase().take(MAX_TEXT)
 
     /** Nom du lieu, mis en cache par zone d'environ 1 km. */
-    private fun placeOf(point: GeoPoint): Place? {
+    fun placeOf(point: GeoPoint): Place? {
         val key = "${(point.lat * 100).roundToLong()},${(point.lon * 100).roundToLong()}"
         placeCache.get(key)?.let { return it }
         val g = geocoder ?: return null
