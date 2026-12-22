@@ -67,6 +67,10 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -84,6 +88,12 @@ dependencies {
     implementation(libs.mlkit.faces)
     implementation(libs.litert)
     implementation(libs.coil.video)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.container)
     implementation(libs.coil.core)
     implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }

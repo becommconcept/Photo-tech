@@ -6,6 +6,7 @@ import com.becommconcept.phototech.model.Face
 import com.becommconcept.phototech.model.Person
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
+import com.becommconcept.phototech.model.PhotoQuality
 import com.becommconcept.phototech.model.TagSuggestion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,8 @@ data class LibraryState(
     val insightProgress: Float? = null,
     /** Personnes reconnues (visages regroupés). */
     val people: List<Person> = emptyList(),
+    /** Mesures de qualité (netteté, luminosité), par photo. */
+    val quality: Map<Long, PhotoQuality> = emptyMap(),
     val message: String? = null,
 ) {
     val totalBytes: Long get() = photos.sumOf { it.sizeBytes }
@@ -70,9 +73,15 @@ class AppController(
     val albumStore: AlbumStore,
     val personStore: PersonStore,
     val platform: PlatformActions,
+    editor: PhotoEditor,
+    backupTool: BackupTool,
+    vault: VaultStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val navigator = Navigator()
+
+    /** Photos ratées, souvenirs, filtres, compression, sauvegarde et coffre. */
+    val enrich = EnrichController(this, scope, editor, backupTool, vault)
 
     private val _access = MutableStateFlow(AccessState.NONE)
     val access: StateFlow<AccessState> = _access
@@ -116,7 +125,8 @@ class AppController(
 
     val analysisRunning: Boolean get() = loadJob?.isActive == true
 
-    fun refresh() {
+    /** Relit la galerie puis relance l'analyse. [onLoaded] reçoit la nouvelle liste de photos. */
+    fun refresh(onLoaded: (List<Photo>) -> Unit = {}) {
         loadJob?.cancel()
         loadJob = scope.launch {
             _state.update { it.copy(loading = true) }
@@ -124,6 +134,7 @@ class AppController(
             _state.update {
                 it.copy(loading = false, loaded = true, photos = photos, analysisProgress = 0f)
             }
+            onLoaded(photos)
             try {
                 analyze(photos)
                 lastAnalysisMillis = platform.nowMillis()
@@ -148,10 +159,14 @@ class AppController(
         val exact = DuplicateFinder.exactGroups(exactHashes)
         _state.update { it.copy(exactGroups = exact) }
 
-        // 2. Photos similaires : empreinte visuelle de chaque photo.
+        // 2. Photos similaires et photos ratées : empreinte visuelle et qualité de chaque photo.
         val visual = HashMap<Photo, Long>()
+        val quality = HashMap<Long, PhotoQuality>()
         for (p in photos) {
-            if (!p.isVideo) library.perceptualHash(p)?.let { visual[p] = it }
+            if (!p.isVideo) {
+                library.perceptualHash(p)?.let { visual[p] = it }
+                library.quality(p)?.let { quality[p.id] = it }
+            }
             done++
             if (done % 500 == 0) runCatching { library.saveHashCache() }
             if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
@@ -159,8 +174,11 @@ class AppController(
         runCatching { library.saveHashCache() }
         val inExact = exact.flatMap { it.photos }.map { it.id }.toSet()
         val maxDistance = settingsStore.settings.value.similarity.maxDistance
-        val similar = DuplicateFinder.similarGroups(visual, maxDistance, inExact)
-        _state.update { it.copy(similarGroups = similar, analysisProgress = null) }
+        val sharpness: (Photo) -> Double? = { p -> quality[p.id]?.sharpness?.toDouble() }
+        val similar = DuplicateFinder.rekey(
+            DuplicateFinder.similarGroups(visual, maxDistance, inExact), closedEyes = { null }, sharpness = sharpness,
+        )
+        _state.update { it.copy(similarGroups = similar, quality = quality, analysisProgress = null) }
 
         // 3. Contenu : lieux, objets reconnus, texte. Les plus récentes d'abord ; les résultats sont en cache.
         val insights = HashMap<Long, PhotoInsight>()
@@ -180,7 +198,7 @@ class AppController(
                 insights = HashMap(insights),
                 insightProgress = null,
                 exactGroups = DuplicateFinder.rekey(s.exactGroups, eyes),
-                similarGroups = DuplicateFinder.rekey(s.similarGroups, eyes),
+                similarGroups = DuplicateFinder.rekey(s.similarGroups, eyes, sharpness),
             )
         }
         recomputePeople()
@@ -283,13 +301,10 @@ class AppController(
         scope.launch {
             val ok = runCatching { library.moveToTrash(photos) }.getOrDefault(false)
             if (ok) {
-                val ids = photos.map { it.id }.toSet()
                 val freed = photos.sumOf { it.sizeBytes }
+                removeFromState(photos)
                 _state.update { s ->
                     s.copy(
-                        photos = s.photos.filter { it.id !in ids },
-                        exactGroups = DuplicateFinder.prune(s.exactGroups, ids),
-                        similarGroups = DuplicateFinder.prune(s.similarGroups, ids),
                         message = Format.count(photos.size, "photo") + " dans la corbeille, " +
                             Format.bytes(freed) + " libérés",
                     )
@@ -299,6 +314,23 @@ class AppController(
             onDone(ok)
         }
     }
+
+    /** Retire de l'écran des photos qui ne sont plus dans la galerie. */
+    internal fun removeFromState(photos: Collection<Photo>) {
+        val ids = photos.map { it.id }.toSet()
+        _state.update { s ->
+            s.copy(
+                photos = s.photos.filter { it.id !in ids },
+                exactGroups = DuplicateFinder.prune(s.exactGroups, ids),
+                similarGroups = DuplicateFinder.prune(s.similarGroups, ids),
+                insights = s.insights - ids,
+                quality = s.quality - ids,
+            )
+        }
+    }
+
+    /** Affiche un court message en bas de l'écran. */
+    internal fun say(message: String) = _state.update { it.copy(message = message) }
 
     fun loadTrash() {
         scope.launch {

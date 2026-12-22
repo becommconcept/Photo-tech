@@ -2,7 +2,8 @@
 
 Application Android de tri de photos : doublons, photos similaires, captures d'écran,
 images de messageries, tri rapide par balayage, chronologie par année et mois, corbeille,
-rappels de rangement. Toute l'analyse se fait sur le téléphone.
+rappels de rangement, photos ratées, albums souvenirs, 20 filtres, compression, sauvegarde ZIP
+et coffre privé chiffré. Toute l'analyse se fait sur le téléphone.
 
 ## Installer l'application
 
@@ -20,10 +21,17 @@ Cette clé est publique ; il faudra une vraie clé secrète avant une publicatio
 | `shared/src/commonMain` | Écrans (Compose Multiplatform), logique de tri, détection des doublons. Réutilisable pour Windows, iPhone et Mac. |
 | `androidApp` | Partie propre à Android : lecture de la galerie (MediaStore), corbeille système, permissions, rappels (WorkManager). |
 
+## Coffre privé
+
+Les photos du coffre sont chiffrées (AES-256-GCM) dans les fichiers internes de l'application. La clé est protégée
+par le code de l'utilisateur et par le Keystore du téléphone : sans le code (ou l'empreinte), rien n'est récupérable,
+et désinstaller l'application efface le coffre.
+
 ## Construire en local
 
 JDK 21 et SDK Android requis :
 
 ```
+./gradlew :androidApp:testDebugUnitTest
 ./gradlew :androidApp:assembleRelease
 ```

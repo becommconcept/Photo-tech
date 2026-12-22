@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         app.mediaRequester.attach(this)
+        app.bridge.attach(this)
         app.platform.photoAccessRequester = ::requestPhotoAccess
         app.platform.notificationRequester = ::requestNotifications
         app.platform.exportRequester = { name, cb -> fileCallback = cb; createFileLauncher.launch(name) }
@@ -95,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Le coffre se referme dès que l'appli passe en arrière-plan.
+        if (!isChangingConfigurations) app.controller.enrich.vault.lock()
         // Analyse pas finie : elle continuera appli fermée.
         if (app.controller.analysisRunning) AnalysisWorker.scheduleSoon(this)
     }
@@ -102,6 +105,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (app.platform.photoAccessRequester == ::requestPhotoAccess) app.platform.photoAccessRequester = null
         app.mediaRequester.detach()
+        app.bridge.detach(this)
         super.onDestroy()
     }
 

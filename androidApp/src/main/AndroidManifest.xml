@@ -23,6 +23,9 @@
     <!-- Rappels de rangement -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Ouverture du coffre par empreinte -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- Liste des applications de partage, pour les raccourcis (visibilité des paquets, Android 11+). -->
     <queries>
         <intent>

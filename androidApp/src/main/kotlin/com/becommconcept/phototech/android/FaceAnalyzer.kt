@@ -80,6 +80,10 @@ class FaceAnalyzer(private val context: Context) {
 
     fun save() = cache.save()
 
+    fun forget(photoIds: List<Long>) = photoIds.forEach { id ->
+        cache.remove(id).let { count -> repeat(count) { thumbFile(id, it).delete() } }
+    }
+
     private fun thumbFile(photoId: Long, index: Int) = File(thumbDir, "${photoId}_$index.jpg")
 
     /** Carré centré sur le visage, redressé selon l'inclinaison de la tête, en 112 × 112. */
@@ -156,6 +160,15 @@ private class FaceCache(private val file: File) {
         ensureLoaded()
         val (m, list) = entries[id] ?: return null
         return list.takeIf { m == modified }
+    }
+
+    /** Oublie une photo et renvoie le nombre de visages qu'elle avait. */
+    @Synchronized
+    fun remove(id: Long): Int {
+        ensureLoaded()
+        val old = entries.remove(id) ?: return 0
+        dirty = true
+        return old.second.size
     }
 
     @Synchronized

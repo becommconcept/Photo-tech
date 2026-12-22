@@ -10,6 +10,8 @@ import com.becommconcept.phototech.domain.AppController
 class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
     lateinit var mediaRequester: MediaRequester
         private set
+    lateinit var bridge: ActivityBridge
+        private set
     lateinit var platform: AndroidPlatform
         private set
     lateinit var controller: AppController
@@ -18,7 +20,9 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         mediaRequester = MediaRequester()
-        platform = AndroidPlatform(this)
+        bridge = ActivityBridge(this)
+        platform = AndroidPlatform(this, bridge)
+        val writer = MediaWriter(this)
         controller = AppController(
             library = AndroidPhotoLibrary(this, mediaRequester),
             settingsStore = PrefsSettingsStore(this),
@@ -26,6 +30,9 @@ class PhotoTechApplication : Application(), SingletonImageLoader.Factory {
             albumStore = FileAlbumStore(this),
             personStore = FilePersonStore(this),
             platform = platform,
+            editor = AndroidPhotoEditor(this, writer),
+            backupTool = ZipBackup(this, bridge, writer),
+            vault = AndroidVaultStore(this, bridge, writer),
         )
         Reminders.createChannel(this)
         AnalysisWorker.schedulePeriodic(this)
