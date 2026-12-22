@@ -28,7 +28,6 @@ fun MoreMenu(
     onAlbum: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    val images = photos.filter { !it.isVideo }
 
     @Composable
     fun Item(label: String, action: () -> Unit) = DropdownMenuItem(
@@ -45,11 +44,14 @@ fun MoreMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onAlbum != null) Item("Ranger dans un album", onAlbum)
-            if (images.isNotEmpty()) {
-                Item("Appliquer un filtre") { controller.navigator.push(Screen.Filters(images.map { it.id })) }
-                Item("Mettre dans le coffre") { controller.enrich.requestVault(images) }
+            if (photos.isNotEmpty()) {
+                Item("Appliquer un filtre") { controller.navigator.push(Screen.Filters(photos.map { it.id })) }
+                Item("Mettre dans le coffre") { controller.enrich.requestVault(photos) }
             }
             Item("Sauvegarder (archive ZIP)") { controller.enrich.backup(photos, thenTrash = false) }
+            photos.singleOrNull()?.takeIf { it.isVideo }?.let { video ->
+                Item("Ouvrir dans une autre application") { controller.platform.openMedia(video) }
+            }
         }
     }
 }

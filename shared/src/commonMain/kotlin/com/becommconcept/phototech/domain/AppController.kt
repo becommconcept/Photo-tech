@@ -94,10 +94,17 @@ class AppController(
 
     private var loadJob: Job? = null
 
-    fun onAccessChanged(access: AccessState) {
+    private val _videoAccess = MutableStateFlow(true)
+    /** Faux quand l'utilisateur a autorisé les photos mais pas les vidéos : elles sont alors invisibles pour l'appli. */
+    val videoAccess: StateFlow<Boolean> = _videoAccess
+
+    fun onAccessChanged(access: AccessState, videos: Boolean = true) {
         val previous = _access.value
+        val videosBefore = _videoAccess.value
         _access.value = access
-        if (access != AccessState.NONE && (previous != access || !_state.value.loaded)) refresh()
+        _videoAccess.value = videos
+        val changed = previous != access || videosBefore != videos
+        if (access != AccessState.NONE && (changed || !_state.value.loaded)) refresh()
     }
 
     private var lastAnalysisMillis = 0L
@@ -163,10 +170,8 @@ class AppController(
         val visual = HashMap<Photo, Long>()
         val quality = HashMap<Long, PhotoQuality>()
         for (p in photos) {
-            if (!p.isVideo) {
-                library.perceptualHash(p)?.let { visual[p] = it }
-                library.quality(p)?.let { quality[p.id] = it }
-            }
+            if (!p.isVideo) library.perceptualHash(p)?.let { visual[p] = it }
+            library.quality(p)?.let { quality[p.id] = it }
             done++
             if (done % 500 == 0) runCatching { library.saveHashCache() }
             if (done % 20 == 0) _state.update { it.copy(analysisProgress = done.toFloat() / total) }
@@ -174,10 +179,16 @@ class AppController(
         runCatching { library.saveHashCache() }
         val inExact = exact.flatMap { it.photos }.map { it.id }.toSet()
         val maxDistance = settingsStore.settings.value.similarity.maxDistance
-        val sharpness: (Photo) -> Double? = { p -> quality[p.id]?.sharpness?.toDouble() }
-        val similar = DuplicateFinder.rekey(
-            DuplicateFinder.similarGroups(visual, maxDistance, inExact), closedEyes = { null }, sharpness = sharpness,
-        )
+        // La netteté d'une image prélevée ne dit pas quelle version d'une vidéo est la meilleure.
+        val sharpness: (Photo) -> Double? = { p -> if (p.isVideo) null else quality[p.id]?.sharpness?.toDouble() }
+        val signatures = HashMap<Photo, List<Long>>()
+        for (v in DuplicateFinder.sameDurationCandidates(photos, inExact)) {
+            library.videoSignature(v)?.let { signatures[v] = it }
+        }
+        val groups = DuplicateFinder.similarGroups(visual, maxDistance, inExact) +
+            DuplicateFinder.similarVideos(signatures, maxDistance)
+        val similar = DuplicateFinder.rekey(groups, closedEyes = { null }, sharpness = sharpness)
+            .sortedByDescending { it.reclaimableBytes }
         _state.update { it.copy(similarGroups = similar, quality = quality, analysisProgress = null) }
 
         // 3. Contenu : lieux, objets reconnus, texte. Les plus récentes d'abord ; les résultats sont en cache.
@@ -305,7 +316,7 @@ class AppController(
                 removeFromState(photos)
                 _state.update { s ->
                     s.copy(
-                        message = Format.count(photos.size, "photo") + " dans la corbeille, " +
+                        message = Format.media(photos) + " dans la corbeille, " +
                             Format.bytes(freed) + " libérés",
                     )
                 }
@@ -344,7 +355,7 @@ class AppController(
             if (runCatching { library.restore(photos) }.getOrDefault(false)) {
                 val freed = photos.sumOf { it.sizeBytes }
                 settingsStore.update { it.copy(freedBytes = (it.freedBytes - freed).coerceAtLeast(0)) }
-                _state.update { it.copy(message = Format.count(photos.size, "photo restaurée", "photos restaurées")) }
+                _state.update { it.copy(message = Format.media(photos, "restaurée")) }
                 loadTrash()
                 refresh()
             }
@@ -377,7 +388,7 @@ class AppController(
     fun keepAll(photos: Collection<Photo>) {
         if (photos.isEmpty()) return
         settingsStore.update { it.copy(reviewedIds = it.reviewedIds + photos.map { p -> p.id }) }
-        _state.update { it.copy(message = Format.count(photos.size, "photo gardée", "photos gardées")) }
+        _state.update { it.copy(message = Format.media(photos, "gardée")) }
     }
 
     fun undoLastDecision() {
@@ -403,6 +414,11 @@ class AppController(
 
     fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String? = null) {
         if (photos.isEmpty()) return
+        if (photos.any { it.isVideo }) {
+            // Copier ou réencoder une vidéo peut être long : la progression est affichée.
+            enrich.shareWithProgress(photos, removeLocation, reduced, target)
+            return
+        }
         scope.launch {
             runCatching { platform.share(photos, removeLocation, reduced, target) }
                 .onFailure { _state.update { it.copy(message = "Le partage a échoué") } }
@@ -418,7 +434,7 @@ class AppController(
         val ruled = albumStore.rules.value.filterValues { tag in it }.keys
         ruled.forEach { albumStore.add(it, photos.map { p -> p.id }) }
         val extra = if (ruled.isEmpty()) "" else " (rangées dans « ${ruled.joinToString("», «")} »)"
-        _state.update { it.copy(message = "Tag « $tag » ajouté à " + Format.count(photos.size, "photo") + extra) }
+        _state.update { it.copy(message = "Tag « $tag » ajouté à " + Format.media(photos) + extra) }
     }
 
     fun removeTag(photos: Collection<Photo>, tag: String) = tagStore.remove(photos.map { it.id }, tag)
@@ -451,7 +467,7 @@ class AppController(
     fun addToAlbum(name: String, photos: Collection<Photo>) {
         if (photos.isEmpty()) return
         albumStore.add(name, photos.map { it.id })
-        _state.update { it.copy(message = Format.count(photos.size, "photo rangée", "photos rangées") + " dans « $name »") }
+        _state.update { it.copy(message = Format.media(photos, "rangée") + " dans « $name »") }
     }
 
     /**

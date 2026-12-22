@@ -32,6 +32,29 @@ fun List<Photo>.filterByTag(filter: TagFilter, tags: Map<Long, Set<String>>): Li
     is TagFilter.WithTag -> filter { filter.tag in tags[it.id].orEmpty() }
 }
 
+/** Filtre d'une liste selon le type de fichier. */
+enum class MediaFilter(val label: String) { ALL("Photos et vidéos"), PHOTOS("Photos"), VIDEOS("Vidéos") }
+
+fun List<Photo>.filterByMedia(filter: MediaFilter): List<Photo> = when (filter) {
+    MediaFilter.ALL -> this
+    MediaFilter.PHOTOS -> filter { !it.isVideo }
+    MediaFilter.VIDEOS -> filter { it.isVideo }
+}
+
+/** Choix « Photos » ou « Vidéos » ; un second appui revient à tout. Masqué si la liste n'a qu'un seul type de fichier. */
+@Composable
+fun MediaFilterChips(photos: List<Photo>, filter: MediaFilter, onChange: (MediaFilter) -> Unit) {
+    val mixed = remember(photos) { photos.any { it.isVideo } && photos.any { !it.isVideo } }
+    if (!mixed && filter == MediaFilter.ALL) return
+    listOf(MediaFilter.PHOTOS, MediaFilter.VIDEOS).forEach { f ->
+        FilterChip(
+            selected = filter == f,
+            onClick = { onChange(if (filter == f) MediaFilter.ALL else f) },
+            label = { Text(f.label) },
+        )
+    }
+}
+
 /** Barre de filtres : Tout, Sans tag, ou un tag choisi dans la liste. */
 @Composable
 fun TagFilterBar(
@@ -39,6 +62,7 @@ fun TagFilterBar(
     filter: TagFilter,
     onChange: (TagFilter) -> Unit,
     modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
 ) {
     val tags by controller.tagStore.tags.collectAsState()
@@ -49,6 +73,7 @@ fun TagFilterBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leading()
         FilterChip(selected = filter == TagFilter.All, onClick = { onChange(TagFilter.All) }, label = { Text("Tout") })
         FilterChip(
             selected = filter == TagFilter.Untagged,

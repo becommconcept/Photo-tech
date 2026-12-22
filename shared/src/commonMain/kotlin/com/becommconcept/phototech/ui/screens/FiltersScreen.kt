@@ -107,17 +107,18 @@ fun FiltersScreen(controller: AppController, photoIds: List<Long>, modifier: Mod
             when {
                 shown != null -> Image(
                     shown,
-                    contentDescription = if (comparing) "Photo d'origine" else "Aperçu du filtre " + filter.label,
+                    contentDescription = if (comparing) "Image d'origine" else "Aperçu du filtre " + filter.label,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                failed -> Text("Cette photo ne peut pas être lue.", color = Color.White)
+                failed -> Text("Ce fichier ne peut pas être lu.", color = Color.White)
                 else -> CircularProgressIndicator()
             }
             Text(
                 when {
                     comparing -> "Original"
-                    photos.size > 1 -> "Aperçu sur la première des ${photos.size} photos"
+                    photos.size > 1 -> "Aperçu sur le premier des ${photos.size} fichiers"
+                    sample.isVideo -> "Aperçu sur une image de la vidéo"
                     else -> "Maintenez l'appui pour voir l'original"
                 },
                 color = Color.White,
@@ -149,6 +150,14 @@ fun FiltersScreen(controller: AppController, photoIds: List<Long>, modifier: Mod
             items(order, key = { it.name }) { f ->
                 FilterThumb(f, thumbs[f], selected = f == filter) { filter = f }
             }
+        }
+        if (photos.any { it.isVideo }) {
+            Text(
+                "Chaque vidéo est réencodée en entier : cela peut prendre plusieurs minutes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            )
         }
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(

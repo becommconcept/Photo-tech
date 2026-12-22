@@ -109,7 +109,7 @@ private fun PersonalAlbums(controller: AppController, photos: List<Photo>) {
             AlbumRow(
                 cover = list.firstOrNull(),
                 title = name,
-                subtitle = Format.count(list.size, "photo"),
+                subtitle = Format.media(list),
                 onClick = { controller.navigator.push(Screen.Album(name)) },
             )
         }
@@ -165,7 +165,7 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                Format.count(photos.size, "photo"),
+                Format.media(photos),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
@@ -241,13 +241,13 @@ private fun PhotoMapView(controller: AppController) {
     when {
         map == null -> EmptyState("Carte indisponible", "La carte n'est pas encore disponible sur cet appareil.")
         points.isEmpty() -> EmptyState(
-            if (state.insightProgress != null) "Analyse en cours…" else "Aucune photo localisée",
-            "Les photos dont la position GPS est connue apparaîtront ici.",
+            if (state.insightProgress != null) "Analyse en cours…" else "Rien à placer sur la carte",
+            "Les photos et vidéos dont la position GPS est connue apparaîtront ici.",
         )
         else -> Column(Modifier.fillMaxSize()) {
             Text(
-                Format.count(points.size, "photo localisée", "photos localisées") +
-                    ". Touchez un cercle pour voir ses photos.",
+                Format.media(points.map { it.photo }, "localisée") +
+                    ". Touchez un cercle pour voir son contenu.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -281,7 +281,7 @@ private fun Timeline(controller: AppController, photos: List<Photo>) {
                     Text("$year", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f))
                     Text(
-                        Format.count(all.size, "photo") + " · " + Format.bytes(all.sumOf { it.sizeBytes }),
+                        Format.media(all) + " · " + Format.bytes(all.sumOf { it.sizeBytes }),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -291,7 +291,7 @@ private fun Timeline(controller: AppController, photos: List<Photo>) {
                 ListRow(
                     cover = g.photos.first(),
                     title = Format.monthYear(g.month, g.year),
-                    subtitle = Format.count(g.photos.size, "photo") + " · " + Format.bytes(g.photos.sumOf { it.sizeBytes }),
+                    subtitle = Format.media(g.photos) + " · " + Format.bytes(g.photos.sumOf { it.sizeBytes }),
                     onClick = { controller.navigator.push(Screen.Month(g.year, g.month)) },
                 )
             }
@@ -313,7 +313,7 @@ private fun Folders(controller: AppController, photos: List<Photo>) {
             ListRow(
                 cover = list.first(),
                 title = list.first().folderName,
-                subtitle = Format.count(list.size, "photo") + " · " + Format.bytes(list.sumOf { it.sizeBytes }),
+                subtitle = Format.media(list) + " · " + Format.bytes(list.sumOf { it.sizeBytes }),
                 onClick = { controller.navigator.push(Screen.Folder(folder)) },
             )
         }

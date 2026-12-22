@@ -65,7 +65,7 @@ fun SuggestionsScreen(controller: AppController, modifier: Modifier) {
         items(suggestions, key = { it.key }) { s ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(s.kind.label + " · " + Format.count(s.photoIds.size, "photo"),
+                    Text(s.kind.label + " · " + Format.media(s.photoIds.mapNotNull { state.byId[it] }),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(s.tag, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     if (s.detail.isNotEmpty()) {

@@ -107,7 +107,7 @@ fun PeopleScreen(controller: AppController, modifier: Modifier) {
                 FaceAvatar(p.cover.thumbUri, 88.dp)
                 Text(p.name ?: "Sans nom", style = MaterialTheme.typography.titleSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                Text(Format.count(p.photoIds.size, "photo"), style = MaterialTheme.typography.bodySmall,
+                Text(Format.media(p.photoIds.mapNotNull { state.byId[it] }), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -134,7 +134,7 @@ fun PersonScreen(controller: AppController, key: String, modifier: Modifier) {
             FaceAvatar(person.cover.thumbUri, 56.dp)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(person.name ?: "Sans nom", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(Format.count(photos.size, "photo"), style = MaterialTheme.typography.bodySmall,
+                Text(Format.media(photos), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

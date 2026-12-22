@@ -8,11 +8,11 @@ enum class Tab(val label: String) { HOME("Accueil"), SORT("Trier"), ALBUMS("Albu
 
 enum class CleanupKind(val title: String) {
     EXACT("Doublons"),
-    SIMILAR("Photos similaires"),
+    SIMILAR("Similaires"),
     SCREENSHOTS("Captures d'écran"),
-    MESSAGING("Images de messageries"),
+    MESSAGING("Reçues par messagerie"),
     HEAVY_VIDEOS("Vidéos lourdes"),
-    FAILED("Photos ratées"),
+    FAILED("Ratées"),
 }
 
 sealed interface Screen {

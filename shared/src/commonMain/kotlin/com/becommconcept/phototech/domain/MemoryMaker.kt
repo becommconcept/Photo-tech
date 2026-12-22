@@ -26,7 +26,7 @@ object MemoryMaker {
         // Ni captures, ni images reçues, ni photos ratées, ni copies d'une même scène.
         val nearCopies = similar.flatMap { g -> g.others.map { it.id } }.toSet()
         val good = photos.filter { p ->
-            !p.isScreenshot && p.messagingSource == null && !p.isVideo &&
+            !p.isScreenshot && p.messagingSource == null &&
                 quality[p.id]?.let { QualityJudge.flaw(p, it) } == null
         }.sortedBy { it.dateTakenMillis }
         val byId = good.associateBy { it.id }

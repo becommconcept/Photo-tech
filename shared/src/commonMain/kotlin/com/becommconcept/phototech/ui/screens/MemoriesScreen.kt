@@ -56,12 +56,17 @@ import com.becommconcept.phototech.model.Memory
 import com.becommconcept.phototech.model.MemoryKind
 import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.SectionTitle
+import com.becommconcept.phototech.ui.LocalVideoPlayer
 import com.becommconcept.phototech.ui.ShareSheet
+import com.becommconcept.phototech.ui.VideoSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val SLIDE_MILLIS = 3500L
+
+/** Une vidéo du diaporama est montrée jusqu'à sa fin, dans cette limite. */
+private const val MAX_VIDEO_SLIDE_MILLIS = 10_000L
 
 /** Souvenirs calculés hors de l'affichage ; null pendant le calcul. */
 @Composable
@@ -108,7 +113,7 @@ fun MemoryCard(memory: Memory, modifier: Modifier = Modifier, onClick: () -> Uni
         modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
     ) {
         AsyncImage(
-            model = memory.highlights.first().uri,
+            model = (memory.highlights.firstOrNull { !it.isVideo } ?: memory.highlights.first()).uri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -120,7 +125,7 @@ fun MemoryCard(memory: Memory, modifier: Modifier = Modifier, onClick: () -> Uni
         ) {
             Text(memory.title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                memory.detail + " · " + Format.count(memory.photos.size, "photo"),
+                memory.detail + " · " + Format.media(memory.photos),
                 color = Color.White,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -141,7 +146,7 @@ fun MemoryScreen(controller: AppController, key: String, modifier: Modifier) {
     Column(modifier.fillMaxSize()) {
         Text(memory.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 16.dp))
         Text(
-            memory.detail + " · " + Format.count(memory.photos.size, "photo"),
+            memory.detail + " · " + Format.media(memory.photos),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -177,7 +182,8 @@ fun SlideshowScreen(controller: AppController, title: String, photoIds: List<Lon
     val current = index.coerceAtMost(photos.lastIndex)
     LaunchedEffect(current, paused, photos.size) {
         if (paused) return@LaunchedEffect
-        delay(SLIDE_MILLIS)
+        val slide = photos[current]
+        delay(if (slide.isVideo) slide.durationMs.coerceIn(SLIDE_MILLIS, MAX_VIDEO_SLIDE_MILLIS) else SLIDE_MILLIS)
         if (current < photos.lastIndex) index = current + 1 else paused = true
     }
     Box(
@@ -188,8 +194,14 @@ fun SlideshowScreen(controller: AppController, title: String, photoIds: List<Lon
             paused = !paused
         },
     ) {
-        Crossfade(photos[current].uri, animationSpec = tween(900)) { uri ->
-            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        Crossfade(photos[current], animationSpec = tween(900)) { slide ->
+            AsyncImage(model = slide.uri, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            // Si la vidéo n'est pas lisible, son image fixe reste affichée.
+            if (slide.isVideo) {
+                LocalVideoPlayer.current?.invoke(
+                    VideoSource.Gallery(slide.uri), !paused && slide.id == photos[current].id, false, {}, Modifier.fillMaxSize(),
+                )
+            }
         }
         Column(Modifier.fillMaxWidth().safeDrawingPadding()) {
             LinearProgressIndicator(progress = { (current + 1f) / photos.size }, modifier = Modifier.fillMaxWidth())

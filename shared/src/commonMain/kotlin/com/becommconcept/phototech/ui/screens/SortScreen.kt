@@ -36,6 +36,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import com.becommconcept.phototech.ui.TagFilter
 import com.becommconcept.phototech.ui.TagFilterBar
+import com.becommconcept.phototech.ui.MediaFilter
+import com.becommconcept.phototech.ui.MediaFilterChips
+import com.becommconcept.phototech.ui.PlayableVideo
+import com.becommconcept.phototech.ui.VideoSource
+import com.becommconcept.phototech.ui.filterByMedia
 import com.becommconcept.phototech.ui.filterByTag
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -63,8 +68,9 @@ fun SortScreen(controller: AppController, modifier: Modifier) {
     val tags by controller.tagStore.tags.collectAsState()
     var gallery by rememberSaveable { mutableStateOf(false) }
     var filter by remember { mutableStateOf<TagFilter>(TagFilter.All) }
+    var media by rememberSaveable { mutableStateOf(MediaFilter.ALL) }
     val fullQueue = remember(state.photos, session, settings.reviewedIds) { controller.sortQueue(state, session) }
-    val queue = remember(fullQueue, tags, filter) { fullQueue.filterByTag(filter, tags) }
+    val queue = remember(fullQueue, tags, filter, media) { fullQueue.filterByMedia(media).filterByTag(filter, tags) }
     val pending = session.pendingDelete
 
     Column(modifier.fillMaxSize()) {
@@ -79,14 +85,14 @@ fun SortScreen(controller: AppController, modifier: Modifier) {
         }
         if (gallery) {
             Text(
-                Format.count(fullQueue.size, "photo") + " à trier. Touchez pour sélectionner, appui long pour agrandir.",
+                Format.media(fullQueue) + " à trier. Touchez pour sélectionner, appui long pour agrandir.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             SelectableGrid(controller, fullQueue, Modifier.weight(1f), sortMode = true)
         } else {
-            TagFilterBar(controller, filter, { filter = it })
+            TagFilterBar(controller, filter, { filter = it }, leading = { MediaFilterChips(fullQueue, media) { media = it } })
             OneByOne(controller, state, session, queue, pending, Modifier.weight(1f))
         }
     }
@@ -104,7 +110,7 @@ private fun OneByOne(
     Column(modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                Format.count(queue.size, "photo") + " à trier",
+                Format.media(queue) + " à trier",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -123,6 +129,7 @@ private fun OneByOne(
             } else {
                 SwipeCard(
                     photo = current,
+                    onOpen = { controller.platform.openMedia(current) },
                     onKeep = { controller.decide(current, delete = false) },
                     onDelete = { controller.decide(current, delete = true) },
                 )
@@ -164,7 +171,7 @@ private fun OneByOne(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) {
                 Text(
-                    "Mettre " + Format.count(pending.size, "photo") + " à la corbeille (" +
+                    "Mettre " + Format.media(pending) + " à la corbeille (" +
                         Format.bytes(pending.sumOf { it.sizeBytes }) + ")",
                 )
             }
@@ -173,10 +180,11 @@ private fun OneByOne(
 }
 
 @Composable
-private fun SwipeCard(photo: Photo, onKeep: () -> Unit, onDelete: () -> Unit) {
+private fun SwipeCard(photo: Photo, onOpen: () -> Unit, onKeep: () -> Unit, onDelete: () -> Unit) {
     val offset = remember(photo.id) { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val threshold = 300f
+    var playing by remember(photo.id) { mutableStateOf(false) }
     val tint = when {
         offset.value < -threshold / 3 -> MaterialTheme.colorScheme.error
         offset.value > threshold / 3 -> MaterialTheme.colorScheme.primary
@@ -213,8 +221,13 @@ private fun SwipeCard(photo: Photo, onKeep: () -> Unit, onDelete: () -> Unit) {
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
-        Text(
-            Format.date(photo.day, photo.month, photo.year) + " · " + Format.bytes(photo.sizeBytes),
+        if (photo.isVideo) {
+            PlayableVideo(VideoSource.Gallery(photo.uri), onFallback = onOpen, onPlaying = { playing = it })
+        }
+        // Pendant la lecture, les commandes du lecteur prennent la place de cette étiquette.
+        if (!playing) Text(
+            (if (photo.isVideo && photo.durationMs > 0) Format.duration(photo.durationMs) + " · " else "") +
+                Format.date(photo.day, photo.month, photo.year) + " · " + Format.bytes(photo.sizeBytes),
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier
                 .align(Alignment.BottomStart)

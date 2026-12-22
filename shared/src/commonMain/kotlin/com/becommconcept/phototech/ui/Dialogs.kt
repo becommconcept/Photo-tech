@@ -86,7 +86,7 @@ fun AlbumPickerDialog(controller: AppController, photos: List<Photo>, onDismiss:
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ranger " + Format.count(photos.size, "photo")) },
+        title = { Text("Ranger " + Format.media(photos)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 item {

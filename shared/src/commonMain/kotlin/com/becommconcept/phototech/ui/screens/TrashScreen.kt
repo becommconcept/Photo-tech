@@ -70,7 +70,7 @@ fun TrashScreen(controller: AppController, modifier: Modifier) {
             title = { Text("Effacer définitivement ?") },
             text = {
                 Text(
-                    Format.count(target.size, "photo") + " (" + Format.bytes(target.sumOf { it.sizeBytes }) +
+                    Format.media(target) + " (" + Format.bytes(target.sumOf { it.sizeBytes }) +
                         ") seront effacées pour de bon. Cette action est irréversible.",
                 )
             },

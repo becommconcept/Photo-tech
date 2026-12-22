@@ -1,10 +1,13 @@
 package com.becommconcept.phototech.android
 
+import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
@@ -27,6 +30,10 @@ object VaultCrypto {
     private const val CHUNK = 1 shl 20
     private const val TAG_BYTES = 16
     private const val PREFIX_BYTES = 8
+    private const val LENGTH_BYTES = 4
+    private const val HEADER_BYTES = 4L + PREFIX_BYTES
+    /** Taille sur le disque d'un bloc complet : tous le sont, sauf le dernier. */
+    private const val STORED_CHUNK = (LENGTH_BYTES + CHUNK + TAG_BYTES).toLong()
     const val CODE_ITERATIONS = 210_000
     private val random = SecureRandom()
 
@@ -108,6 +115,62 @@ object VaultCrypto {
             index++
         }
         output.flush()
+    }
+
+    /**
+     * Lecture à accès direct d'un fichier chiffré par [encrypt], pour lire une vidéo sans la déchiffrer en entier.
+     * Un seul bloc en clair est gardé, en mémoire. Chaque bloc lu est vérifié, comme dans [decrypt].
+     */
+    class RandomReader(private val key: SecretKey, private val name: String, file: File) : Closeable {
+        private val input = RandomAccessFile(file, "r")
+        private val prefix = ByteArray(PREFIX_BYTES)
+        private val blocks: Int
+        private val body = file.length() - HEADER_BYTES
+        /** Taille du contenu en clair. */
+        val length: Long
+        private var block = ByteArray(0)
+        private var blockIndex = -1
+
+        init {
+            try {
+                val magic = ByteArray(MAGIC.size).also { input.readFully(it) }
+                require(magic.contentEquals(MAGIC)) { "format inconnu" }
+                input.readFully(prefix)
+                blocks = ((body + STORED_CHUNK - 1) / STORED_CHUNK).toInt()
+                val last = body - (blocks - 1L) * STORED_CHUNK
+                require(blocks > 0 && last >= LENGTH_BYTES + TAG_BYTES) { "fichier tronqué" }
+                length = body - blocks.toLong() * (LENGTH_BYTES + TAG_BYTES)
+            } catch (e: Exception) {
+                input.close()
+                throw e
+            }
+        }
+
+        /** Copie au plus [count] octets à partir de [position] et renvoie le nombre copié, ou -1 à la fin. */
+        fun read(position: Long, target: ByteArray, offset: Int, count: Int): Int {
+            if (position >= length) return -1
+            load((position / CHUNK).toInt())
+            val from = (position % CHUNK).toInt()
+            val n = minOf(count, block.size - from)
+            block.copyInto(target, offset, from, from + n)
+            return n
+        }
+
+        private fun load(index: Int) {
+            if (index == blockIndex) return
+            val start = index.toLong() * STORED_CHUNK
+            val size = minOf(STORED_CHUNK, body - start).toInt() - LENGTH_BYTES
+            input.seek(HEADER_BYTES + start)
+            require(input.readInt() == size) { "bloc invalide" }
+            val sealed = ByteArray(size).also { input.readFully(it) }
+            block = cipher(Cipher.DECRYPT_MODE, key, prefix, index, name, index == blocks - 1).doFinal(sealed)
+            blockIndex = index
+        }
+
+        override fun close() {
+            block.fill(0)
+            input.close()
+        }
     }
 
     private fun cipher(mode: Int, key: SecretKey, prefix: ByteArray, index: Int, name: String, last: Boolean): Cipher {

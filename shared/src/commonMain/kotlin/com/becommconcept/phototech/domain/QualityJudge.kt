@@ -13,6 +13,7 @@ object QualityJudge {
     private const val TILES = 6
     private const val BLUR_LIMIT = 60f
     private const val FLAT_CONTRAST = 14f
+    private const val SHORT_VIDEO_MS = 1500L
 
     /** [luma] : luminosité de chaque pixel (0 à 255), ligne par ligne. */
     fun measure(luma: IntArray, width: Int, height: Int): PhotoQuality? {
@@ -67,11 +68,22 @@ object QualityJudge {
         return 255
     }
 
-    /** Défaut principal d'une photo, ou null si elle semble réussie. */
+    /**
+     * Défaut principal d'une vidéo : trop courte, noire ou unie du début à la fin.
+     * [q] mesure la meilleure des images prélevées. Le flou n'est pas jugé : une image en mouvement est souvent floue.
+     */
+    private fun videoFlaw(video: Photo, q: PhotoQuality): Flaw? = when {
+        video.durationMs in 1 until SHORT_VIDEO_MS -> Flaw.ACCIDENTAL
+        q.brightness < 30 && q.high < 75 -> Flaw.DARK
+        q.contrast < FLAT_CONTRAST && q.sharpness < 2 * BLUR_LIMIT -> Flaw.ACCIDENTAL
+        else -> null
+    }
+
+    /** Défaut principal d'une photo ou d'une vidéo, ou null si elle semble réussie. */
     fun flaw(photo: Photo, q: PhotoQuality): Flaw? = when {
         // Captures et images de messageries ont leur propre catégorie de nettoyage.
         photo.isScreenshot || photo.messagingSource != null -> null
-        photo.isVideo -> null
+        photo.isVideo -> videoFlaw(photo, q)
         q.brightness < 30 && q.high < 75 -> Flaw.DARK
         q.brightness > 225 && q.low > 180 && q.sharpness < 4 * BLUR_LIMIT -> Flaw.BRIGHT
         q.contrast < FLAT_CONTRAST && q.sharpness < 2 * BLUR_LIMIT -> Flaw.ACCIDENTAL

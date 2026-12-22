@@ -84,7 +84,7 @@ fun TagsScreen(controller: AppController, modifier: Modifier) {
                     Column(Modifier.weight(1f)) {
                         Text(tag, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            Format.count(count, "photo") + " · dernière en " +
+                            Format.count(count, "fichier") + " · dernier en " +
                                 Format.monthName(latest.month) + " " + latest.year,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

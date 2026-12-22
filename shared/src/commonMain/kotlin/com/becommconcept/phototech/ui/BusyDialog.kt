@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.unit.dp
 import com.becommconcept.phototech.domain.Busy
 
@@ -20,13 +21,14 @@ fun BusyDialog(busy: Busy, onCancel: () -> Unit) {
         onDismissRequest = {},
         title = { Text(busy.label) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (busy.total > 1) {
+            // Un écran éteint suspendrait l'opération, et refermerait le coffre.
+            Column(Modifier.keepScreenOn(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (busy.total > 1 || busy.part > 0f) {
                     LinearProgressIndicator(
-                        progress = { busy.done.toFloat() / busy.total },
+                        progress = { (busy.done + busy.part) / busy.total },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("${(busy.done + 1).coerceAtMost(busy.total)} sur ${busy.total}")
+                    if (busy.total > 1) Text("${(busy.done + 1).coerceAtMost(busy.total)} sur ${busy.total}")
                 } else {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }

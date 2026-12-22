@@ -6,19 +6,39 @@ import com.becommconcept.phototech.model.Flaw
 import com.becommconcept.phototech.model.Memory
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoFilter
+import com.becommconcept.phototech.model.VaultItem
 import com.becommconcept.phototech.model.VaultStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 /** Opération longue en cours, affichée par-dessus l'écran. */
-data class Busy(val label: String, val done: Int, val total: Int)
+data class Busy(
+    val label: String,
+    val done: Int,
+    val total: Int,
+    /** Avancement du fichier en cours, de 0 à 1 (utile pour les vidéos). */
+    val part: Float = 0f,
+)
+
+/** Suivi d'une opération longue, fichier par fichier. */
+private class Steps(private val label: String, private val total: Int, private val busy: MutableStateFlow<Busy?>) {
+    /** Commence le fichier numéro [index]. */
+    operator fun invoke(index: Int) {
+        busy.value = Busy(label, index, total)
+    }
+
+    /** Avancement du fichier en cours ; sans effet si l'opération est déjà finie. */
+    fun part(value: Float) = busy.update { it?.copy(part = value.coerceIn(0f, 1f)) }
+}
 
 /** Photo ancienne qui gagnerait à être allégée, avec le gain estimé. */
 data class CompressionCandidate(val photo: Photo, val gain: Long)
@@ -36,11 +56,11 @@ class EnrichController(
     private var job: Job? = null
 
     /** Une seule opération longue à la fois. */
-    private fun run(label: String, total: Int, block: suspend (step: (Int) -> Unit) -> Unit) {
+    private fun run(label: String, total: Int, block: suspend (step: Steps) -> Unit) {
         if (job?.isActive == true) return
         job = scope.launch {
             try {
-                block { done -> _busy.value = Busy(label, done, total) }
+                block(Steps(label, total, _busy))
             } finally {
                 _busy.value = null
             }
@@ -65,7 +85,7 @@ class EnrichController(
     /** L'utilisateur garde ces photos : elles ne seront plus proposées. */
     fun keepFailed(photos: Collection<Photo>) {
         app.settingsStore.update { it.copy(keptFailed = it.keptFailed + photos.map { p -> p.id }) }
-        app.say(Format.count(photos.size, "photo gardée", "photos gardées"))
+        app.say(Format.media(photos, "gardée"))
     }
 
     // ---- Souvenirs ----
@@ -90,7 +110,7 @@ class EnrichController(
                 photos.forEachIndexed { i, p ->
                     step(i)
                     coroutineContext.ensureActive()
-                    editor.saveFiltered(p, filter, intensity)?.let {
+                    editor.saveFiltered(p, filter, intensity, step::part)?.let {
                         inherit(p, it)
                         saved++
                     }
@@ -111,7 +131,7 @@ class EnrichController(
             val ready = photos.mapIndexedNotNull { i, p ->
                 step(i)
                 coroutineContext.ensureActive()
-                editor.filteredForSharing(p, filter, intensity)
+                editor.filteredForSharing(p, filter, intensity, step::part)
             }
             if (ready.isEmpty()) app.say("La préparation a échoué") else onReady(ready)
         }
@@ -160,7 +180,7 @@ class EnrichController(
                 photos.forEachIndexed { i, p ->
                     step(i)
                     coroutineContext.ensureActive()
-                    editor.saveCompressed(p, level)?.let { copies[p] = it }
+                    editor.saveCompressed(p, level, step::part)?.let { copies[p] = it }
                 }
                 if (copies.isEmpty()) {
                     app.say("Rien à alléger ici : aucun fichier n'a été changé")
@@ -196,15 +216,15 @@ class EnrichController(
 
     fun backup(photos: List<Photo>, thenTrash: Boolean, onDone: (Boolean) -> Unit = {}) {
         if (photos.isEmpty()) return
-        run("Sauvegarde des photos…", photos.size) { step ->
-            when (val r = backupTool.backup(photos, step)) {
+        run("Sauvegarde…", photos.size) { step ->
+            when (val r = backupTool.backup(photos, step::invoke)) {
                 is BackupResult.Done -> {
-                    app.say(Format.count(r.count, "photo sauvegardée", "photos sauvegardées") + " (" + Format.bytes(r.bytes) + ")")
+                    app.say(Format.media(photos, "sauvegardée") + " (" + Format.bytes(r.bytes) + ")")
                     if (thenTrash) app.trash(photos, onDone) else onDone(true)
                 }
                 BackupResult.Cancelled -> onDone(false)
                 is BackupResult.Failed -> {
-                    app.say("Sauvegarde impossible : ${r.reason}. Aucune photo n'a été supprimée")
+                    app.say("Sauvegarde impossible : ${r.reason}. Rien n'a été supprimé")
                     onDone(false)
                 }
             }
@@ -214,17 +234,13 @@ class EnrichController(
     // ---- Coffre ----
 
     private val _pending = MutableStateFlow<List<Photo>>(emptyList())
-    /** Photos à ranger dès que le coffre sera ouvert. */
+    /** Photos et vidéos à ranger dès que le coffre sera ouvert. */
     val pendingForVault: StateFlow<List<Photo>> = _pending
 
     /** Demande de rangement : ouvre l'écran du coffre, qui se charge du code si besoin. */
     fun requestVault(photos: List<Photo>) {
-        val accepted = photos.filter { !it.isVideo }
-        if (accepted.isEmpty()) {
-            app.say("Le coffre accepte seulement les photos pour l'instant")
-            return
-        }
-        _pending.value = accepted
+        if (photos.isEmpty()) return
+        _pending.value = photos
         app.navigator.push(Screen.Vault)
     }
 
@@ -232,11 +248,21 @@ class EnrichController(
         _pending.value = emptyList()
     }
 
-    /** Chiffre ces photos, puis efface les originaux de la galerie (sans passer par la corbeille). */
+    /** Chiffre ces photos et vidéos, puis efface les originaux de la galerie (sans passer par la corbeille). */
     fun moveToVault(photos: List<Photo>) {
         if (photos.isEmpty() || vault.status.value != VaultStatus.UNLOCKED) return
         _pending.value = emptyList()
-        run("Chiffrement des photos…", photos.size) { step ->
+        // Les originaux ne sont effacés qu'à la fin : il faut la place pour toutes les copies.
+        val needed = photos.sumOf { it.sizeBytes } + VAULT_MARGIN
+        val free = vault.freeBytes()
+        if (needed > free) {
+            app.say(
+                "Pas assez de place : il faut " + Format.bytes(needed) + " libres pour chiffrer, il en reste " +
+                    Format.bytes(free) + ". Essayez en plusieurs fois",
+            )
+            return
+        }
+        run("Chiffrement…", photos.size) { step ->
             val stored = LinkedHashMap<Photo, String>()
             var settled = false
             try {
@@ -245,10 +271,10 @@ class EnrichController(
                 photos.forEachIndexed { i, p ->
                     step(i)
                     coroutineContext.ensureActive()
-                    vault.add(p, tags[p.id].orEmpty(), albums.filterValues { p.id in it }.keys.toList())?.let { stored[p] = it }
+                    vault.add(p, tags[p.id].orEmpty(), albums.filterValues { p.id in it }.keys.toList(), step::part)?.let { stored[p] = it }
                 }
                 if (stored.isEmpty()) {
-                    app.say("Ces photos n'ont pas pu être chiffrées : elles restent dans la galerie")
+                    app.say("Le chiffrement a échoué : tout reste dans la galerie")
                     return@run
                 }
                 val originals = stored.keys.toList()
@@ -264,11 +290,11 @@ class EnrichController(
                     }
                     val failed = photos.size - stored.size
                     app.say(
-                        Format.count(stored.size, "photo rangée", "photos rangées") + " dans le coffre" +
+                        Format.media(originals, "rangée") + " dans le coffre" +
                             if (failed > 0) ", " + Format.count(failed, "échec") else "",
                     )
                 } else {
-                    app.say("Annulé : les photos restent dans la galerie")
+                    app.say("Annulé : tout reste dans la galerie")
                 }
             } finally {
                 if (!settled && stored.isNotEmpty()) withContext(NonCancellable) { vault.remove(stored.values) }
@@ -276,39 +302,71 @@ class EnrichController(
         }
     }
 
-    /** Remet des photos du coffre dans la galerie, avec leurs tags et leurs albums. */
+    /** Remet des photos et des vidéos du coffre dans la galerie, avec leurs tags et leurs albums. */
     fun takeOutOfVault(ids: Collection<String>) {
         val chosen = vault.items.value.filter { it.id in ids }
         run("Sortie du coffre…", chosen.size) { step ->
-            var out = 0
+            val out = ArrayList<VaultItem>()
             try {
                 chosen.forEachIndexed { i, item ->
                     step(i)
                     coroutineContext.ensureActive()
-                    vault.export(item.id)?.let { newId ->
+                    vault.export(item.id, step::part)?.let { newId ->
                         withContext(NonCancellable) {
                             inherit(item.tags, item.albums, newId)
                             vault.remove(listOf(item.id))
                         }
-                        out++
+                        out += item
                     }
                 }
                 app.say(
-                    if (out == chosen.size) Format.count(out, "photo remise", "photos remises") + " dans la galerie"
-                    else "$out sur ${chosen.size} remises dans la galerie ; les autres restent dans le coffre",
+                    if (out.size == chosen.size) media(out, "remise") + " dans la galerie"
+                    else "${out.size} sur ${chosen.size} remises dans la galerie ; les autres restent dans le coffre",
                 )
             } finally {
-                if (out > 0) app.refresh()
+                if (out.isNotEmpty()) app.refresh()
             }
         }
     }
 
     fun deleteFromVault(ids: Collection<String>) {
+        val chosen = vault.items.value.filter { it.id in ids }
         scope.launch {
             vault.remove(ids)
-            app.say(Format.count(ids.size, "photo supprimée", "photos supprimées") + " du coffre")
+            app.say(media(chosen, "supprimée") + " du coffre")
         }
     }
+
+    private fun media(items: List<VaultItem>, state: String): String {
+        val videos = items.count { it.isVideo }
+        return Format.media(items.size - videos, videos, state)
+    }
+
+    // ---- Partage de vidéos ----
+
+    /** Prépare les fichiers (position retirée, version réduite) puis ouvre le partage. */
+    fun shareWithProgress(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?) =
+        run("Préparation du partage…", photos.size) { step ->
+            step(0)
+            try {
+                val tooHeavy = app.platform.share(photos, removeLocation, reduced, target) { i, part ->
+                    if (_busy.value?.done != i) step(i)
+                    step.part(part)
+                }
+                if (tooHeavy > 0) {
+                    app.say(Format.count(tooHeavy, "vidéo") + " en taille d'origine : la version réduite n'a pas pu être créée")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: LocationNotRemoved) {
+                app.say(
+                    "Rien n'a été partagé : la position GPS de « ${e.name} » ne peut pas être retirée. " +
+                        "Essayez en qualité réduite",
+                )
+            } catch (e: Exception) {
+                app.say("Le partage a échoué")
+            }
+        }
 
     companion object {
         const val COMPRESSED_SUFFIX = "_allegee"
@@ -317,5 +375,8 @@ class EnrichController(
         /** Poids moyen d'un pixel dans un JPEG de qualité 80. */
         private const val BYTES_PER_PIXEL = 0.24
         private const val AUDIO_BITRATE = 128_000
+
+        /** Place laissée libre sur le téléphone pendant le chiffrement. */
+        private const val VAULT_MARGIN = 100L * 1024 * 1024
     }
 }

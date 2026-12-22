@@ -2,7 +2,7 @@ package com.becommconcept.phototech.model
 
 enum class VaultStatus { NOT_CREATED, LOCKED, UNLOCKED }
 
-/** Une photo rangée dans le coffre. Ces informations sont chiffrées elles aussi. */
+/** Une photo ou une vidéo rangée dans le coffre. Ces informations sont chiffrées elles aussi. */
 data class VaultItem(
     val id: String,
     val name: String,
@@ -12,7 +12,11 @@ data class VaultItem(
     val sizeBytes: Long,
     val tags: Set<String>,
     val albums: List<String>,
-)
+    /** Durée en millisecondes pour une vidéo, 0 pour une photo. */
+    val durationMs: Long = 0,
+) {
+    val isVideo: Boolean get() = mimeType.startsWith("video/")
+}
 
 sealed interface UnlockResult {
     data object Ok : UnlockResult

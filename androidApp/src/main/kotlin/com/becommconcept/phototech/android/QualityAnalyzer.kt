@@ -10,13 +10,20 @@ import com.becommconcept.phototech.model.PhotoQuality
 import java.io.File
 import kotlin.math.roundToInt
 
-/** Mesure la netteté et la luminosité des photos sur leur miniature ; résultats gardés en cache. */
+/** Mesure la netteté et la luminosité des photos sur leur miniature, des vidéos sur quelques images ; résultats gardés en cache. */
 class QualityAnalyzer(private val context: Context) {
     private val cache = QualityCache(File(context.filesDir, "quality.tsv"))
 
     fun analyze(photo: Photo, uri: Uri): PhotoQuality? {
         cache.get(photo)?.let { return it }
         val side = QualityJudge.MEASURE_SIZE
+        if (photo.isVideo) {
+            val frames = VideoFrames(context).at(uri, listOf(0.1f, 0.5f, 0.9f), side)
+            // La meilleure image compte : une vidéo qui s'ouvre sur un fondu au noir n'est pas ratée.
+            val best = frames.mapNotNull { f -> measure(f).also { f.recycle() } }.maxByOrNull { it.contrast }
+            if (best != null) cache.put(photo, best)
+            return best
+        }
         val thumb = runCatching { context.contentResolver.loadThumbnail(uri, Size(side, side), null) }.getOrNull() ?: return null
         val quality = measure(thumb)
         thumb.recycle()

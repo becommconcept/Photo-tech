@@ -56,7 +56,8 @@ class AndroidPhotoEditor(private val context: Context, private val writer: Media
     private fun base(photo: Photo, maxSide: Int): Base {
         val key = "${photo.uri}:${photo.dateModifiedSeconds}:$maxSide"
         synchronized(bases) { bases[key] }?.let { return it }
-        val bitmap = decode(Uri.parse(photo.uri), maxSide)
+        val uri = Uri.parse(photo.uri)
+        val bitmap = if (photo.isVideo) VideoFrames(context).at(uri, listOf(PREVIEW_POSITION), maxSide).first() else decode(uri, maxSide)
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val base = Base(key, bitmap.width, bitmap.height, pixels, lumaMap(bitmap))
@@ -65,24 +66,37 @@ class AndroidPhotoEditor(private val context: Context, private val writer: Media
         return base
     }
 
-    override suspend fun saveFiltered(photo: Photo, filter: PhotoFilter, intensity: Float): Long? = withContext(Dispatchers.IO) {
-        attempt {
-            withTempFile { file ->
-                renderFiltered(photo, filter, intensity, file)
-                insert(photo, baseName(photo) + "_" + filter.name.lowercase() + ".jpg", file)
+    override suspend fun saveFiltered(photo: Photo, filter: PhotoFilter, intensity: Float, onProgress: (Float) -> Unit): Long? =
+        withContext(Dispatchers.IO) {
+            attempt {
+                withTempFile { file ->
+                    render(photo, filter, intensity, file, onProgress)
+                    insert(photo, filteredName(photo, filter), file, filteredType(photo))
+                }
             }
         }
+
+    private fun filteredName(photo: Photo, filter: PhotoFilter) =
+        baseName(photo) + "_" + filter.name.lowercase() + if (photo.isVideo) ".mp4" else ".jpg"
+
+    private fun filteredType(photo: Photo) = if (photo.isVideo) "video/mp4" else "image/jpeg"
+
+    private suspend fun render(photo: Photo, filter: PhotoFilter, intensity: Float, target: File, onProgress: (Float) -> Unit) {
+        if (photo.isVideo) check(videoCompressor.filter(photo, filter, intensity, target, onProgress)) { "réencodage impossible" }
+        else renderFiltered(photo, filter, intensity, target)
     }
 
-    override suspend fun filteredForSharing(photo: Photo, filter: PhotoFilter, intensity: Float): Photo? =
+    override suspend fun filteredForSharing(
+        photo: Photo, filter: PhotoFilter, intensity: Float, onProgress: (Float) -> Unit,
+    ): Photo? =
         withContext(Dispatchers.IO) {
             attempt {
                 val old = System.currentTimeMillis() - 60 * 60 * 1000
                 shareDir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
-                val name = baseName(photo) + "_" + filter.name.lowercase() + ".jpg"
+                val name = filteredName(photo, filter)
                 val file = File(shareDir, UUID.randomUUID().toString().take(8) + "_" + name)
-                renderFiltered(photo, filter, intensity, file)
-                photo.copy(uri = Uri.fromFile(file).toString(), name = name, mimeType = "image/jpeg", sizeBytes = file.length())
+                render(photo, filter, intensity, file, onProgress)
+                photo.copy(uri = Uri.fromFile(file).toString(), name = name, mimeType = filteredType(photo), sizeBytes = file.length())
             }
         }
 
@@ -136,10 +150,10 @@ class AndroidPhotoEditor(private val context: Context, private val writer: Media
             }
         }
 
-    override suspend fun saveCompressed(photo: Photo, level: CompressionLevel): Long? = withContext(Dispatchers.IO) {
+    override suspend fun saveCompressed(photo: Photo, level: CompressionLevel, onProgress: (Float) -> Unit): Long? = withContext(Dispatchers.IO) {
         attempt {
             if (photo.isVideo) return@attempt withTempFile { file ->
-                if (!videoCompressor.compress(photo, level, file) || file.length() * 5 > photo.sizeBytes * 4) null
+                if (!videoCompressor.compress(photo, level, file, onProgress = onProgress) || file.length() * 5 > photo.sizeBytes * 4) null
                 else insert(photo, baseName(photo) + EnrichController.COMPRESSED_SUFFIX + ".mp4", file, "video/mp4")
             }
             withTempFile { file ->
@@ -209,6 +223,8 @@ class AndroidPhotoEditor(private val context: Context, private val writer: Media
 
     private companion object {
         const val PREVIEW_SIDE = 2048
+        /** Instant de la vidéo montré dans l'aperçu d'un filtre, de 0 (début) à 1 (fin). */
+        const val PREVIEW_POSITION = 0.3f
         const val MAX_PIXELS = 50_000_000.0
     }
 }

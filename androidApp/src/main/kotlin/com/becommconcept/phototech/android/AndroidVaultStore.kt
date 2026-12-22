@@ -11,10 +11,13 @@ import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.UnlockResult
 import com.becommconcept.phototech.model.VaultItem
 import com.becommconcept.phototech.model.VaultStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,11 +32,12 @@ import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
+import kotlin.coroutines.coroutineContext
 
 /**
  * Coffre privé, dans les fichiers internes de l'appli.
  *
- * Une clé aléatoire chiffre les photos, leurs miniatures et leurs informations. Cette clé est elle-même
+ * Une clé aléatoire chiffre les photos et vidéos, leurs miniatures et leurs informations. Cette clé est elle-même
  * chiffrée par le code de l'utilisateur puis par une clé propre au téléphone ; une seconde copie,
  * facultative, n'est lisible qu'après une empreinte. Sans le code ni l'empreinte, rien n'est récupérable.
  */
@@ -155,41 +159,66 @@ class AndroidVaultStore(
 
     // ---- Contenu ----
 
-    override suspend fun add(photo: Photo, tags: Set<String>, albums: List<String>): String? = withContext(Dispatchers.IO) {
-        val k = key ?: return@withContext null
+    override fun freeBytes(): Long = dir.usableSpace
+
+    override suspend fun add(
+        photo: Photo,
+        tags: Set<String>,
+        albums: List<String>,
+        onProgress: (Float) -> Unit,
+    ): String? {
         val id = UUID.randomUUID().toString()
+        try {
+            return withContext(Dispatchers.IO) { encryptCopy(id, photo, tags, albums, onProgress) }
+        } catch (e: CancellationException) {
+            // Annulé, peut-être juste après la fin : sans cela, une copie resterait dans le coffre à l'insu de l'utilisateur.
+            withContext(NonCancellable) { remove(listOf(id)) }
+            throw e
+        }
+    }
+
+    private suspend fun encryptCopy(
+        id: String, photo: Photo, tags: Set<String>, albums: List<String>, onProgress: (Float) -> Unit,
+    ): String? {
+        val k = key ?: return null
         val uri = Uri.parse(photo.uri)
-        runCatching {
+        // Deux passages sur le fichier : le chiffrement, puis la relecture.
+        val watch = CopyWatch(coroutineContext.job, photo.sizeBytes * 2, onProgress)
+        return try {
             val source = MessageDigest.getInstance("SHA-256")
             (writer.openOriginal(uri) ?: error("illisible")).use { input ->
-                writeSealed(k, id + PHOTO) { out -> VaultCrypto.encrypt(k, id + PHOTO, DigestInputStream(input, source), out) }
+                writeSealed(k, id + PHOTO) { out -> VaultCrypto.encrypt(k, id + PHOTO, DigestInputStream(watch.reading(input), source), out) }
             }
             // Relecture complète : l'original ne sera effacé que si la copie chiffrée est parfaite.
             val copy = MessageDigest.getInstance("SHA-256")
-            DigestOutputStream(NullOutput, copy).use { decryptTo(k, id + PHOTO, it) }
+            DigestOutputStream(watch.writing(NullOutput), copy).use { decryptTo(k, id + PHOTO, it) }
             check(source.digest().contentEquals(copy.digest())) { "copie différente" }
 
             val thumb = ByteArrayOutputStream()
-            thumbnailOf(uri).apply {
+            thumbnailOf(uri, photo.isVideo).apply {
                 compress(Bitmap.CompressFormat.JPEG, 85, thumb)
                 recycle()
             }
             writeBytes(k, id + THUMB, thumb.toByteArray())
             val item = VaultItem(
                 id, photo.name, photo.mimeType, photo.folder, photo.dateTakenMillis, photo.sizeBytes, tags, albums,
+                photo.durationMs,
             )
             // Écrit en dernier : une photo sans ce fichier n'existe pas pour le coffre.
             writeBytes(k, id + META, toJson(item).toByteArray())
             _items.update { list -> (list + item).sortedByDescending { it.dateTakenMillis } }
             id
-        }.getOrElse {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             deleteFiles(id)
             null
         }
     }
 
-    private fun thumbnailOf(uri: Uri): Bitmap =
+    private fun thumbnailOf(uri: Uri, video: Boolean): Bitmap =
         runCatching { context.contentResolver.loadThumbnail(uri, Size(THUMB_SIZE, THUMB_SIZE), null) }.getOrElse {
+            if (video) return@getOrElse VideoFrames(context).first(uri, THUMB_SIZE) ?: placeholder()
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
                 val scale = THUMB_SIZE.toFloat() / minOf(info.size.width, info.size.height)
                 if (scale < 1f) d.setTargetSize(
@@ -198,6 +227,9 @@ class AndroidVaultStore(
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         }
+
+    /** Une vidéo sans image lisible entre quand même dans le coffre, avec une vignette noire. */
+    private fun placeholder(): Bitmap = Bitmap.createBitmap(THUMB_SIZE, THUMB_SIZE, Bitmap.Config.ARGB_8888)
 
     override suspend fun remove(ids: Collection<String>) = withContext(Dispatchers.IO) {
         ids.forEach(::deleteFiles)
@@ -209,10 +241,16 @@ class AndroidVaultStore(
 
     override suspend fun content(id: String): ByteArray? = read(id + PHOTO)
 
-    override suspend fun export(id: String): Long? = withContext(Dispatchers.IO) {
+    /** Lecture d'une vidéo au fil de l'eau, ou null si le coffre est fermé. À fermer après usage. */
+    fun reader(id: String): VaultCrypto.RandomReader? = key?.let { VaultCrypto.RandomReader(it, id + PHOTO, File(dir, id + PHOTO)) }
+
+    override suspend fun export(id: String, onProgress: (Float) -> Unit): Long? = withContext(Dispatchers.IO) {
         val k = key ?: return@withContext null
         val item = _items.value.firstOrNull { it.id == id } ?: return@withContext null
-        writer.insert(item.name, item.mimeType, item.folder, item.dateTakenMillis) { out -> decryptTo(k, id + PHOTO, out) }
+        val watch = CopyWatch(coroutineContext.job, item.sizeBytes, onProgress)
+        writer.insert(item.name, item.mimeType, item.folder, item.dateTakenMillis) { out ->
+            decryptTo(k, id + PHOTO, watch.writing(out))
+        }
     }
 
     private suspend fun read(name: String): ByteArray? = withContext(Dispatchers.IO) {
@@ -254,6 +292,7 @@ class AndroidVaultStore(
         .put("name", i.name).put("mime", i.mimeType).put("folder", i.folder)
         .put("date", i.dateTakenMillis).put("size", i.sizeBytes)
         .put("tags", JSONArray(i.tags.toList())).put("albums", JSONArray(i.albums))
+        .put("duration", i.durationMs)
         .toString()
 
     private fun fromJson(id: String, text: String): VaultItem {
@@ -262,6 +301,8 @@ class AndroidVaultStore(
         return VaultItem(
             id, o.getString("name"), o.getString("mime"), o.getString("folder"),
             o.getLong("date"), o.getLong("size"), strings("tags").toSet(), strings("albums"),
+            // Absent des photos rangées par les premières versions.
+            o.optLong("duration", 0),
         )
     }
 
