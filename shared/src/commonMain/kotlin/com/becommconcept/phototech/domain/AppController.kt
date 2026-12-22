@@ -335,10 +335,10 @@ class AppController(
 
     // ---- Partage ----
 
-    fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean) {
+    fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String? = null) {
         if (photos.isEmpty()) return
         scope.launch {
-            runCatching { platform.share(photos, removeLocation, reduced) }
+            runCatching { platform.share(photos, removeLocation, reduced, target) }
                 .onFailure { _state.update { it.copy(message = "Le partage a échoué") } }
         }
     }

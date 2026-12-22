@@ -71,6 +71,9 @@ interface SettingsStore {
     fun update(transform: (AppSettings) -> AppSettings)
 }
 
+/** Application vers laquelle partager directement. [key] est propre au système. */
+class ShareTarget(val key: String, val label: String, val icon: androidx.compose.ui.graphics.ImageBitmap?)
+
 /** Actions qui passent par le système : permissions, réglages, rappels. */
 interface PlatformActions {
     val appVersion: String
@@ -88,7 +91,13 @@ interface PlatformActions {
      * [removeLocation] : retire la position GPS et les autres métadonnées.
      * [reduced] : envoie une version allégée (2048 px de côté au plus).
      */
-    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean)
+    suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String? = null)
+
+    /**
+     * Raccourcis de partage : les applications les plus utilisées depuis Photo-tech
+     * (ou, au début, les plus courantes parmi celles installées). [preferDrive] place Drive en tête.
+     */
+    fun shareTargets(preferDrive: Boolean): List<ShareTarget>
 
     /** Ouvre la photo ou la vidéo dans l'application du système (lecteur vidéo par exemple). */
     fun openMedia(photo: Photo)

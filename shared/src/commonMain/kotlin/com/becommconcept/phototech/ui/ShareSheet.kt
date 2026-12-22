@@ -1,6 +1,16 @@
 package com.becommconcept.phototech.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,19 +41,28 @@ import com.becommconcept.phototech.model.Photo
 /** Options avant d'ouvrir le menu de partage d'Android (WhatsApp, Drive, Messages, réseaux…). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> Unit) {
+fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> Unit, albumName: String? = null) {
     var removeLocation by remember { mutableStateOf(true) }
     var reduced by remember { mutableStateOf(false) }
+    val heavy = albumName != null || photos.size > 10 || photos.sumOf { it.sizeBytes } > 25L * 1024 * 1024
+    val targets = remember(heavy) { controller.platform.shareTargets(preferDrive = heavy) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "Partager " + Format.count(photos.size, "photo"),
+                if (albumName != null) "Partager l'album « $albumName »" else "Partager " + Format.count(photos.size, "photo"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (heavy) {
+                Text(
+                    "Envoi lourd : choisissez Drive, puis créez un lien de partage depuis l'appli Drive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Retirer la position GPS", style = MaterialTheme.typography.bodyLarge)
@@ -71,13 +90,43 @@ fun ShareSheet(controller: AppController, photos: List<Photo>, onDismiss: () -> 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (targets.isNotEmpty()) {
+                Text("Raccourcis", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    targets.forEach { t ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    controller.share(photos, removeLocation, reduced, t.key)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 8.dp),
+                        ) {
+                            val icon = t.icon
+                            if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(44.dp))
+                            else Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer))
+                            Text(
+                                t.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    repeat(5 - targets.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
             Button(
                 onClick = {
                     controller.share(photos, removeLocation, reduced)
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { Text("Choisir l'application") }
+            ) { Text(if (targets.isEmpty()) "Choisir l'application" else "Autres applications") }
         }
     }
 }

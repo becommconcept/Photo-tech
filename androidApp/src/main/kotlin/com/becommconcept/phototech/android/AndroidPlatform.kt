@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
 import com.becommconcept.phototech.domain.PlatformActions
+import com.becommconcept.phototech.domain.ShareTarget
 import com.becommconcept.phototech.model.AppSettings
 import com.becommconcept.phototech.model.Photo
 
@@ -50,8 +51,11 @@ class AndroidPlatform(private val context: Context) : PlatformActions {
 
     private val sharer = Sharer(context)
 
-    override suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean) =
-        sharer.share(photos, removeLocation, reduced)
+    override suspend fun share(photos: List<Photo>, removeLocation: Boolean, reduced: Boolean, target: String?) =
+        sharer.share(photos, removeLocation, reduced, target)
+
+    override fun shareTargets(preferDrive: Boolean): List<ShareTarget> =
+        runCatching { sharer.targets(preferDrive) }.getOrDefault(emptyList())
 
     override fun openMedia(photo: Photo) {
         runCatching {

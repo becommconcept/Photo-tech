@@ -155,6 +155,7 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
     val tags by controller.tagStore.tags.collectAsState()
     val rule = rules[name].orEmpty()
     var editingRule by remember { mutableStateOf(false) }
+    var sharingAlbum by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val photos = remember(state.photos, ids) {
@@ -168,6 +169,11 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
+            if (photos.isNotEmpty()) {
+                IconButton(onClick = { sharingAlbum = true }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Partager l'album")
+                }
+            }
             TextButton(onClick = { editingRule = true }) { Text("Règle") }
             TextButton(onClick = { renaming = true }) { Text("Renommer") }
             TextButton(onClick = { deleting = true }) { Text("Supprimer") }
@@ -181,6 +187,9 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
             )
         }
         SelectableGrid(controller, photos, Modifier.weight(1f), albumName = name)
+    }
+    if (sharingAlbum) {
+        ShareSheet(controller, photos, onDismiss = { sharingAlbum = false }, albumName = name)
     }
     if (editingRule) {
         AlbumRuleDialog(
