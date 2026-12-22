@@ -129,3 +129,64 @@ fun ConfirmDialog(title: String, body: String, confirmLabel: String, onDismiss: 
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
 }
+
+/** Choix des tags d'une règle automatique d'album. */
+@Composable
+fun AlbumRuleDialog(
+    album: String,
+    allTags: List<Pair<String, Int>>,
+    initial: Set<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+) {
+    var chosen by remember { mutableStateOf(initial) }
+    var find by remember { mutableStateOf("") }
+    val shown = allTags.filter { find.isBlank() || find.trim().lowercase() in it.first }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Règle automatique") },
+        text = {
+            Column {
+                Text(
+                    "Les photos qui portent l'un de ces tags sont rangées dans « $album », " +
+                        "maintenant et chaque fois que vous posez le tag.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = find,
+                    onValueChange = { find = it },
+                    singleLine = true,
+                    placeholder = { Text("Trouver un tag") },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+                if (allTags.isEmpty()) {
+                    Text("Aucun tag pour l'instant. Posez des tags sur vos photos pour créer une règle.")
+                }
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(shown, key = { it.first }) { (tag, count) ->
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.fillMaxWidth().clickable {
+                                chosen = if (tag in chosen) chosen - tag else chosen + tag
+                            },
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = tag in chosen,
+                                onCheckedChange = { chosen = if (it) chosen + tag else chosen - tag },
+                            )
+                            Text(tag, modifier = Modifier.weight(1f))
+                            Text(
+                                count.toString(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(chosen) }) { Text("Enregistrer") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}

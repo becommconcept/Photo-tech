@@ -122,6 +122,10 @@ fun PhotoGrid(
     modifier: Modifier = Modifier,
     selected: Set<Long> = emptySet(),
     badge: ((Photo) -> String?)? = null,
+    /** Modificateur propre à chaque vignette (glisser-déposer par exemple). */
+    itemModifier: (@Composable (Photo) -> Modifier)? = null,
+    /** Appui long ; null pour une vignette donnée laisse l'appui long à [itemModifier]. */
+    longClickFor: ((Photo) -> (() -> Unit)?)? = null,
     onClick: (index: Int, Photo) -> Unit,
     onLongClick: ((Photo) -> Unit)? = null,
 ) {
@@ -136,10 +140,11 @@ fun PhotoGrid(
             val p = photos[i]
             PhotoThumb(
                 p,
+                modifier = itemModifier?.invoke(p) ?: Modifier,
                 selected = p.id in selected,
                 badge = badge?.invoke(p),
                 onClick = { onClick(i, p) },
-                onLongClick = onLongClick?.let { { it(p) } },
+                onLongClick = if (longClickFor != null) longClickFor(p) else onLongClick?.let { { it(p) } },
             )
         }
     }

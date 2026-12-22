@@ -60,6 +60,10 @@ interface AlbumStore {
     fun delete(name: String)
     fun add(name: String, photoIds: Collection<Long>)
     fun remove(name: String, photoIds: Collection<Long>)
+
+    /** Règles automatiques : nom de l'album → tags dont les photos y sont rangées d'office. */
+    val rules: StateFlow<Map<String, Set<String>>>
+    fun setRule(name: String, tags: Set<String>)
 }
 
 interface SettingsStore {

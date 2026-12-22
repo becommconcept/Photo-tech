@@ -349,7 +349,10 @@ class AppController(
         val tag = normalizeTag(raw)
         if (tag.isEmpty() || photos.isEmpty()) return
         tagStore.add(photos.map { it.id }, tag)
-        _state.update { it.copy(message = "Tag « $tag » ajouté à " + Format.count(photos.size, "photo")) }
+        val ruled = albumStore.rules.value.filterValues { tag in it }.keys
+        ruled.forEach { albumStore.add(it, photos.map { p -> p.id }) }
+        val extra = if (ruled.isEmpty()) "" else " (rangées dans « ${ruled.joinToString("», «")} »)"
+        _state.update { it.copy(message = "Tag « $tag » ajouté à " + Format.count(photos.size, "photo") + extra) }
     }
 
     fun removeTag(photos: Collection<Photo>, tag: String) = tagStore.remove(photos.map { it.id }, tag)
@@ -358,11 +361,15 @@ class AppController(
         val new = normalizeTag(raw)
         if (new.isEmpty() || new == old) return
         tagStore.rename(old, new)
+        albumStore.rules.value.filterValues { old in it }.forEach { (album, tags) ->
+            albumStore.setRule(album, tags - old + new)
+        }
         _state.update { it.copy(message = "Tag renommé en « $new »") }
     }
 
     fun deleteTag(tag: String) {
         tagStore.delete(tag)
+        albumStore.rules.value.filterValues { tag in it }.forEach { (album, tags) -> albumStore.setRule(album, tags - tag) }
         _state.update { it.copy(message = "Tag « $tag » supprimé (les photos sont conservées)") }
     }
 
@@ -379,6 +386,24 @@ class AppController(
         if (photos.isEmpty()) return
         albumStore.add(name, photos.map { it.id })
         _state.update { it.copy(message = Format.count(photos.size, "photo rangée", "photos rangées") + " dans « $name »") }
+    }
+
+    /**
+     * Règle automatique : toutes les photos portant l'un de ces tags sont rangées dans l'album,
+     * tout de suite puis à chaque nouveau tag posé.
+     */
+    fun setAlbumRule(name: String, tags: Set<String>) {
+        albumStore.setRule(name, tags)
+        if (tags.isEmpty()) {
+            _state.update { it.copy(message = "Règle automatique retirée") }
+            return
+        }
+        val present = _state.value.photos.map { it.id }.toSet()
+        val ids = tagStore.tags.value.filter { (id, t) -> id in present && t.any { it in tags } }.keys
+        val before = albumStore.albums.value[name].orEmpty().toSet()
+        albumStore.add(name, ids)
+        val added = ids.count { it !in before }
+        _state.update { it.copy(message = "Règle enregistrée, " + Format.count(added, "photo ajoutée", "photos ajoutées")) }
     }
 
     fun removeFromAlbum(name: String, photos: Collection<Photo>) = albumStore.remove(name, photos.map { it.id })

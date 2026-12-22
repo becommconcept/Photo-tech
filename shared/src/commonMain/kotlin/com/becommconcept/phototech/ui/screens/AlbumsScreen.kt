@@ -48,6 +48,7 @@ import com.becommconcept.phototech.ui.EmptyState
 import com.becommconcept.phototech.ui.LocalPhotoMap
 import com.becommconcept.phototech.ui.MapPhoto
 import com.becommconcept.phototech.ui.NameDialog
+import com.becommconcept.phototech.ui.AlbumRuleDialog
 import com.becommconcept.phototech.ui.PhotoGrid
 import com.becommconcept.phototech.ui.PhotoThumb
 import com.becommconcept.phototech.ui.ShareSheet
@@ -150,6 +151,10 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
     val state by controller.state.collectAsState()
     val albums by controller.albumStore.albums.collectAsState()
     val ids = albums[name]
+    val rules by controller.albumStore.rules.collectAsState()
+    val tags by controller.tagStore.tags.collectAsState()
+    val rule = rules[name].orEmpty()
+    var editingRule by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val photos = remember(state.photos, ids) {
@@ -163,10 +168,31 @@ fun AlbumScreen(controller: AppController, name: String, modifier: Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
+            TextButton(onClick = { editingRule = true }) { Text("Règle") }
             TextButton(onClick = { renaming = true }) { Text("Renommer") }
-            TextButton(onClick = { deleting = true }) { Text("Supprimer l'album") }
+            TextButton(onClick = { deleting = true }) { Text("Supprimer") }
+        }
+        if (rule.isNotEmpty()) {
+            Text(
+                "Rangement automatique des photos taguées : " + rule.sorted().joinToString(", "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
         }
         SelectableGrid(controller, photos, Modifier.weight(1f), albumName = name)
+    }
+    if (editingRule) {
+        AlbumRuleDialog(
+            album = name,
+            allTags = remember(tags, state.photos) { controller.allTags(tags, state.photos) },
+            initial = rule,
+            onDismiss = { editingRule = false },
+            onConfirm = {
+                editingRule = false
+                controller.setAlbumRule(name, it)
+            },
+        )
     }
     if (renaming) {
         NameDialog(
