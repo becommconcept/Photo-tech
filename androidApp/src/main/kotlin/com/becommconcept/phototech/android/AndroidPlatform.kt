@@ -10,9 +10,11 @@ import android.provider.Settings
 import com.becommconcept.phototech.domain.PlatformActions
 import com.becommconcept.phototech.domain.ShareTarget
 import com.becommconcept.phototech.model.AppSettings
+import com.becommconcept.phototech.model.Day
 import com.becommconcept.phototech.model.Photo
+import java.util.Calendar
 
-class AndroidPlatform(private val context: Context) : PlatformActions {
+class AndroidPlatform(private val context: Context, private val bridge: ActivityBridge) : PlatformActions {
     /** Branché par MainActivity : lance la demande de permission d'accès aux photos. */
     var photoAccessRequester: (() -> Unit)? = null
     /** Branché par MainActivity : demande la permission de notification (Android 13 et plus). */
@@ -23,6 +25,12 @@ class AndroidPlatform(private val context: Context) : PlatformActions {
     override val supportsManageMedia: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     override fun nowMillis(): Long = System.currentTimeMillis()
+
+    override fun today(): Day = Calendar.getInstance().let {
+        Day(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH))
+    }
+
+    override fun setSecure(secure: Boolean) = bridge.setSecure(secure)
 
     override fun requestPhotoAccess() {
         photoAccessRequester?.invoke()

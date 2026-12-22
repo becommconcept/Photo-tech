@@ -109,7 +109,10 @@ class Sharer(private val context: Context) {
     private fun prepare(photo: Photo, index: Int, removeLocation: Boolean, reduced: Boolean): Uri {
         val source = Uri.parse(photo.uri)
         // Les vidéos partent telles quelles (pas de ré-encodage sur le téléphone).
-        if (photo.isVideo || (!removeLocation && !reduced)) return source
+        if (photo.isVideo || (!removeLocation && !reduced)) {
+            // Une photo filtrée non enregistrée est un fichier privé : il faut le prêter à l'autre appli.
+            return if (source.scheme == "file") fileUri(File(source.path!!)) else source
+        }
 
         val base = photo.name.substringBeforeLast('.').ifEmpty { "photo" }.take(60)
         if (reduced || photo.mimeType != "image/jpeg") {

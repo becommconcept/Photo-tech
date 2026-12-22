@@ -67,6 +67,18 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric télécharge Android lui-même : même miroir que dans settings.gradle.kts.
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -84,6 +96,12 @@ dependencies {
     implementation(libs.mlkit.faces)
     implementation(libs.litert)
     implementation(libs.coil.video)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.container)
     implementation(libs.coil.core)
     implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }

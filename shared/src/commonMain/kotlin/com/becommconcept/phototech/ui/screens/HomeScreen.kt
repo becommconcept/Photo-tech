@@ -1,5 +1,8 @@
 package com.becommconcept.phototech.ui.screens
 
+import com.becommconcept.phototech.model.CompressionLevel
+import com.becommconcept.phototech.model.VaultStatus
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +40,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
     val state by controller.state.collectAsState()
     val settings by controller.settingsStore.settings.collectAsState()
     val access by controller.access.collectAsState()
+    val vaultStatus by controller.enrich.vault.status.collectAsState()
 
     val exactBytes = state.exactGroups.sumOf { it.reclaimableBytes }
     val similarGroups = remember(state.similarGroups, settings.snoozedSimilar) { controller.visibleSimilarGroups(state) }
@@ -79,6 +83,15 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             state.insightProgress != null -> Progress("Analyse des lieux, objets et textes…", state.insightProgress)
         }
 
+        val memories = rememberMemories(controller, state).orEmpty()
+        memories.firstOrNull()?.let { memory ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Souvenirs", Modifier.weight(1f))
+                TextButton(onClick = { controller.navigator.push(Screen.Memories) }) { Text("Tout voir (${memories.size})") }
+            }
+            MemoryCard(memory) { controller.navigator.push(Screen.MemoryDetail(memory.key)) }
+        }
+
         SectionTitle("À nettoyer")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             InfoCard(
@@ -110,6 +123,25 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
                 Format.count(messaging.size, "image"),
                 Modifier.weight(1f),
                 onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.MESSAGING)) },
+            )
+        }
+
+        val failed = remember(state.photos, state.quality, settings.keptFailed) { controller.enrich.failedPhotos(state) }
+        val lighter = remember(state.photos) { controller.enrich.compressionCandidates(state, CompressionLevel.LIGHT, 365) }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCard(
+                CleanupKind.FAILED.title,
+                Format.bytes(failed.sumOf { it.first.sizeBytes }),
+                Format.count(failed.size, "photo") + " à vérifier",
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Cleanup(CleanupKind.FAILED)) },
+            )
+            InfoCard(
+                "Alléger",
+                "≈ " + Format.bytes(lighter.sumOf { it.gain }),
+                "sans rien supprimer",
+                Modifier.weight(1f),
+                onClick = { controller.navigator.push(Screen.Compress) },
             )
         }
 
@@ -145,6 +177,15 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             )
         }
 
+        SectionTitle("Protéger")
+        InfoCard(
+            "Coffre privé",
+            if (vaultStatus == VaultStatus.NOT_CREATED) "À créer" else "Verrouillé",
+            "Papiers d'identité et photos sensibles, chiffrés",
+            Modifier.fillMaxWidth(),
+            onClick = { controller.navigator.push(Screen.Vault) },
+        )
+
         SectionTitle("Bilan")
         InfoCard(
             "Espace libéré depuis l'installation",
@@ -155,7 +196,7 @@ fun HomeScreen(controller: AppController, modifier: Modifier) {
             OutlinedButton(onClick = { controller.navigator.push(Screen.Trash) }, Modifier.weight(1f)) {
                 Text("Corbeille")
             }
-            OutlinedButton(onClick = controller::refresh, Modifier.weight(1f)) { Text("Réanalyser") }
+            OutlinedButton(onClick = { controller.refresh() }, Modifier.weight(1f)) { Text("Réanalyser") }
         }
     }
 }

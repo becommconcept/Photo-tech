@@ -1,5 +1,6 @@
 package com.becommconcept.phototech.ui.screens
 
+import com.becommconcept.phototech.ui.MoreMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,29 +86,33 @@ fun ViewerScreen(controller: AppController, photoIds: List<Long>, startIndex: In
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().safeDrawingPadding().background(Color.Black.copy(alpha = 0.4f)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { controller.navigator.back() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = Color.White)
+        Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.4f)).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { controller.navigator.back() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour", tint = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
+                IconButton(onClick = { sharing = true }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Partager", tint = Color.White)
+                }
+                IconButton(onClick = { confirm = true }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Mettre à la corbeille", tint = Color.White)
+                }
+                MoreMenu(controller, listOf(current), tint = Color.White, onAlbum = { filing = true })
             }
-            Column(Modifier.weight(1f)) {
-                Text(Format.date(current.day, current.month, current.year), color = Color.White)
-                Text(
-                    (if (current.isVideo && current.durationMs > 0) Format.duration(current.durationMs) + " · " else "") +
-                        "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
-                    color = Color.White.copy(alpha = 0.75f),
-                )
-            }
-            TextButton(onClick = { tagging = true }) { Text("+ Tag", color = Color.White) }
-            TextButton(onClick = { filing = true }) { Text("Album", color = Color.White) }
-            IconButton(onClick = { sharing = true }) {
-                Icon(Icons.Filled.Share, contentDescription = "Partager", tint = Color.White)
-            }
-            IconButton(onClick = { confirm = true }) {
-                Icon(Icons.Filled.Delete, contentDescription = "Mettre à la corbeille", tint = Color.White)
-            }
+            Text(
+                Format.date(current.day, current.month, current.year),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Text(
+                (if (current.isVideo && current.durationMs > 0) Format.duration(current.durationMs) + " · " else "") +
+                    "${current.width} × ${current.height} · " + Format.bytes(current.sizeBytes) + " · " + current.folderName,
+                color = Color.White.copy(alpha = 0.75f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
         }
         val currentTags = tags[current.id].orEmpty().sorted()
         if (currentTags.isNotEmpty()) {

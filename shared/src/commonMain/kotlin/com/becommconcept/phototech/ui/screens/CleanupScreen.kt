@@ -66,6 +66,7 @@ fun CleanupScreen(controller: AppController, kind: CleanupKind, modifier: Modifi
             emptyBody = "Les images reçues par WhatsApp, Telegram, Messenger ou Signal apparaîtront ici.",
             modifier = modifier,
         )
+        CleanupKind.FAILED -> FailedScreen(controller, modifier)
         CleanupKind.HEAVY_VIDEOS -> GridCleanup(
             controller,
             photos = controller.heavyVideos(state),
@@ -222,10 +223,16 @@ fun DeleteBar(
             onDismissRequest = { confirm = false },
             title = { Text("Mettre à la corbeille ?") },
             text = {
-                Text(
-                    Format.count(toDelete.size, "photo") + " (" + Format.bytes(toDelete.sumOf { it.sizeBytes }) +
-                        ") iront dans la corbeille d'Android. Vous pourrez les restaurer pendant 30 jours.",
-                )
+                Column {
+                    Text(
+                        Format.count(toDelete.size, "photo") + " (" + Format.bytes(toDelete.sumOf { it.sizeBytes }) +
+                            ") iront dans la corbeille d'Android. Vous pourrez les restaurer pendant 30 jours.",
+                    )
+                    TextButton(onClick = {
+                        confirm = false
+                        controller.enrich.backup(toDelete, thenTrash = true) { ok -> if (ok) onDone() }
+                    }) { Text("Sauvegarder d'abord (Drive, clé USB…)") }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

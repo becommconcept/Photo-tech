@@ -76,7 +76,7 @@ object Suggester {
      * Voyages : suites de jours où les photos sont prises à plus de 80 km du domicile,
      * avec au plus 2 jours sans photo lointaine entre deux.
      */
-    private fun trips(photos: List<Photo>, insights: Map<Long, PhotoInsight>): List<TagSuggestion> {
+    internal fun trips(photos: List<Photo>, insights: Map<Long, PhotoInsight>): List<TagSuggestion> {
         val home = home(photos, insights) ?: return emptyList()
         val far = photos.filter { p -> insights[p.id]?.location?.let { distanceKm(it, home) > 80 } == true }
         if (far.isEmpty()) return emptyList()
@@ -105,7 +105,7 @@ object Suggester {
     }
 
     /** Événements : une journée avec beaucoup plus de photos que d'habitude (au moins 15). */
-    private fun events(photos: List<Photo>): List<TagSuggestion> {
+    internal fun events(photos: List<Photo>): List<TagSuggestion> {
         val byDay = photos.groupBy { Triple(it.year, it.month, it.day) }
         if (byDay.isEmpty()) return emptyList()
         val counts = byDay.values.map { it.size }.sorted()

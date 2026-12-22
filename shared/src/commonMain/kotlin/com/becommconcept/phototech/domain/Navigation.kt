@@ -12,6 +12,7 @@ enum class CleanupKind(val title: String) {
     SCREENSHOTS("Captures d'écran"),
     MESSAGING("Images de messageries"),
     HEAVY_VIDEOS("Vidéos lourdes"),
+    FAILED("Photos ratées"),
 }
 
 sealed interface Screen {
@@ -27,6 +28,13 @@ sealed interface Screen {
     data class PersonPhotos(val key: String) : Screen
     data class TagPhotos(val tag: String) : Screen
     data class Album(val name: String) : Screen
+    data object Memories : Screen
+    data class MemoryDetail(val key: String) : Screen
+    data class Slideshow(val title: String, val photoIds: List<Long>) : Screen
+    data class Filters(val photoIds: List<Long>) : Screen
+    data object Compress : Screen
+    data object Vault : Screen
+    data class VaultViewer(val itemIds: List<String>, val startIndex: Int) : Screen
     data class Viewer(val photoIds: List<Long>, val startIndex: Int) : Screen
 }
 

@@ -30,4 +30,7 @@ data class AppSettings(
     val dismissedSuggestions: Set<String> = emptySet(),
     /** Photos similaires masquées : identifiant → date (ms) jusqu'à laquelle elles ne ressortent pas. */
     val snoozedSimilar: Map<Long, Long> = emptyMap(),
+    /** Photos signalées comme ratées que l'utilisateur a choisi de garder. */
+    val keptFailed: Set<Long> = emptySet(),
+    val favoriteFilters: Set<PhotoFilter> = emptySet(),
 )

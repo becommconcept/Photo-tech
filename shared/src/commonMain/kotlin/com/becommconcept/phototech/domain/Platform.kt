@@ -1,8 +1,10 @@
 package com.becommconcept.phototech.domain
 
 import com.becommconcept.phototech.model.AppSettings
+import com.becommconcept.phototech.model.Day
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
+import com.becommconcept.phototech.model.PhotoQuality
 import kotlinx.coroutines.flow.StateFlow
 
 /** Accès à la galerie, propre à chaque système (MediaStore sur Android, PhotoKit sur iPhone…). */
@@ -23,6 +25,12 @@ interface PhotoLibrary {
      * Les résultats sont mis en cache ; renvoie null si la photo est illisible.
      */
     suspend fun insight(photo: Photo): PhotoInsight?
+
+    /** Netteté et luminosité de la photo, ou null si elle est illisible. */
+    suspend fun quality(photo: Photo): PhotoQuality?
+
+    /** Efface tout ce que l'analyse a mémorisé sur ces photos (texte lu, lieux, visages). */
+    suspend fun forget(photos: List<Photo>)
 
     /** Enregistre les empreintes calculées pour ne pas les recalculer au prochain lancement. */
     suspend fun saveHashCache()
@@ -79,6 +87,10 @@ interface PlatformActions {
     val appVersion: String
     val supportsManageMedia: Boolean
     fun nowMillis(): Long
+    fun today(): Day
+
+    /** Empêche les captures d'écran et masque l'appli dans la liste des applis récentes. */
+    fun setSecure(secure: Boolean)
     fun requestPhotoAccess()
     fun openAppSettings()
     fun openManageMediaSettings()

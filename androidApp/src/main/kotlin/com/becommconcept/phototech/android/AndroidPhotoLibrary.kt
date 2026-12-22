@@ -12,6 +12,7 @@ import com.becommconcept.phototech.domain.DuplicateFinder
 import com.becommconcept.phototech.domain.PhotoLibrary
 import com.becommconcept.phototech.model.Photo
 import com.becommconcept.phototech.model.PhotoInsight
+import com.becommconcept.phototech.model.PhotoQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -31,6 +32,7 @@ class AndroidPhotoLibrary(
     private val files: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
     private val cache = HashCache(File(context.filesDir, "hashes.tsv"))
     private val analyzer = InsightAnalyzer(context)
+    private val qualityAnalyzer = QualityAnalyzer(context)
 
     override suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) { query(trashed = false) }
 
@@ -149,9 +151,18 @@ class AndroidPhotoLibrary(
         runCatching { analyzer.analyze(photo, uriOf(photo)) }.getOrNull()
     }
 
+    override suspend fun quality(photo: Photo): PhotoQuality? = withContext(Dispatchers.IO) {
+        runCatching { qualityAnalyzer.analyze(photo, uriOf(photo)) }.getOrNull()
+    }
+
+    override suspend fun forget(photos: List<Photo>) = withContext(Dispatchers.IO) {
+        analyzer.forget(photos.map { it.id })
+    }
+
     override suspend fun saveHashCache() = withContext(Dispatchers.IO) {
         cache.save()
         analyzer.save()
+        qualityAnalyzer.save()
     }
 
     override suspend fun moveToTrash(photos: List<Photo>): Boolean =

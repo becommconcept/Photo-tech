@@ -3,6 +3,7 @@ package com.becommconcept.phototech.android
 import android.content.Context
 import com.becommconcept.phototech.domain.SettingsStore
 import com.becommconcept.phototech.model.AppSettings
+import com.becommconcept.phototech.model.PhotoFilter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -34,6 +35,9 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
                 val (id, until) = e.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
                 (id.toLongOrNull() ?: return@mapNotNull null) to (until.toLongOrNull() ?: return@mapNotNull null)
             }.toMap(),
+            keptFailed = prefs.getStringSet("keptFailed", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
+            favoriteFilters = prefs.getStringSet("favoriteFilters", emptySet()).orEmpty()
+                .mapNotNull { n -> PhotoFilter.entries.firstOrNull { it.name == n } }.toSet(),
         )
     }
 
@@ -50,6 +54,8 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             .putLong("freed", s.freedBytes)
             .putStringSet("dismissed", s.dismissedSuggestions)
             .putStringSet("snoozed", s.snoozedSimilar.map { (id, until) -> "$id:$until" }.toSet())
+            .putStringSet("keptFailed", s.keptFailed.map { it.toString() }.toSet())
+            .putStringSet("favoriteFilters", s.favoriteFilters.map { it.name }.toSet())
             .apply()
         if (s.reviewedIds != before.reviewedIds) {
             runCatching { reviewedFile.writeText(s.reviewedIds.joinToString("\n")) }

@@ -1,5 +1,12 @@
 package com.becommconcept.phototech.ui
 
+import com.becommconcept.phototech.ui.screens.MemoriesScreen
+import com.becommconcept.phototech.ui.screens.MemoryScreen
+import com.becommconcept.phototech.ui.screens.SlideshowScreen
+import com.becommconcept.phototech.ui.screens.FiltersScreen
+import com.becommconcept.phototech.ui.screens.CompressScreen
+import com.becommconcept.phototech.ui.screens.VaultScreen
+import com.becommconcept.phototech.ui.screens.VaultViewerScreen
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,6 +90,12 @@ private fun Screen.title(): String = when (this) {
     is Screen.PersonPhotos -> "Personne"
     is Screen.TagPhotos -> "Tag : " + tag
     is Screen.Album -> name
+    Screen.Memories -> "Souvenirs"
+    is Screen.MemoryDetail -> "Souvenir"
+    is Screen.Filters -> "Filtres"
+    Screen.Compress -> "Alléger"
+    Screen.Vault -> "Coffre privé"
+    is Screen.Slideshow, is Screen.VaultViewer -> ""
     is Screen.Viewer -> ""
 }
 
@@ -101,10 +114,13 @@ private fun MainScaffold(controller: AppController) {
         }
     }
 
+    val busy by controller.enrich.busy.collectAsState()
+    busy?.let { BusyDialog(it, onCancel = controller.enrich::cancel) }
+
     val rootTab = (screen as? Screen.Root)?.tab
     Scaffold(
         topBar = {
-            if (screen !is Screen.Viewer) {
+            if (screen !is Screen.Viewer && screen !is Screen.Slideshow && screen !is Screen.VaultViewer) {
                 TopAppBar(
                     title = { Text(screen.title()) },
                     navigationIcon = {
@@ -160,6 +176,13 @@ private fun MainScaffold(controller: AppController) {
             is Screen.PersonPhotos -> PersonScreen(controller, screen.key, modifier)
             is Screen.TagPhotos -> TagPhotosScreen(controller, screen.tag, modifier)
             is Screen.Album -> AlbumScreen(controller, screen.name, modifier)
+            Screen.Memories -> MemoriesScreen(controller, modifier)
+            is Screen.MemoryDetail -> MemoryScreen(controller, screen.key, modifier)
+            is Screen.Slideshow -> SlideshowScreen(controller, screen.title, screen.photoIds)
+            is Screen.Filters -> FiltersScreen(controller, screen.photoIds, modifier)
+            Screen.Compress -> CompressScreen(controller, modifier)
+            Screen.Vault -> VaultScreen(controller, modifier)
+            is Screen.VaultViewer -> VaultViewerScreen(controller, screen.itemIds, screen.startIndex)
             is Screen.Viewer -> ViewerScreen(controller, screen.photoIds, screen.startIndex)
         }
     }

@@ -1,5 +1,6 @@
 package com.becommconcept.phototech.ui.screens
 
+import com.becommconcept.phototech.ui.MoreMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -165,12 +166,15 @@ fun SelectableGrid(
                     }
                     TextButton(onClick = { tagging = true }) { Text("Tag") }
                     if (albumName == null) {
-                        TextButton(onClick = { filing = true }) { Text("Album") }
+                        if (sortMode) TextButton(onClick = { filing = true }) { Text("Album") }
                     } else {
                         TextButton(onClick = {
                             controller.removeFromAlbum(albumName, selection)
                             selected = emptySet()
                         }) { Text("Retirer") }
+                    }
+                    if (!sortMode) {
+                        MoreMenu(controller, selection, onAlbum = if (albumName == null) ({ filing = true }) else null)
                     }
                 },
             )

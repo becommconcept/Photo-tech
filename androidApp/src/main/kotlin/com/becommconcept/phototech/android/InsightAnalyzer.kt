@@ -61,6 +61,13 @@ class InsightAnalyzer(private val context: Context) {
         return base.copy(place = place, faces = faces)
     }
 
+    /** Efface le texte lu, la position et les visages de ces photos. */
+    fun forget(photoIds: List<Long>) {
+        cache.remove(photoIds)
+        faceAnalyzer.forget(photoIds)
+        save()
+    }
+
     fun save() {
         cache.save()
         placeCache.save()
@@ -147,6 +154,12 @@ private class InsightCache(private val file: File) {
         ensureLoaded()
         val (modified, insight) = entries[photo.id] ?: return null
         return insight.takeIf { modified == photo.dateModifiedSeconds }
+    }
+
+    @Synchronized
+    fun remove(ids: List<Long>) {
+        ensureLoaded()
+        ids.forEach { if (entries.remove(it) != null) dirty = true }
     }
 
     @Synchronized

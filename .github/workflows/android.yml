@@ -29,6 +29,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Tests automatiques
+        run: ./gradlew --no-configuration-cache :androidApp:testDebugUnitTest
+
       - name: Construire l'APK
         run: ./gradlew --no-configuration-cache :androidApp:assembleRelease
 
